@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AgentChat - 富媒体消息示例</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: #000;
+            color: #fff;
+            height: 100vh;
+            overflow: hidden;
+        }
+        
+        .app-container {
+            max-width: 430px;
+            margin: 0 auto;
+            height: 100vh;
+            background: #000;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        /* 状态栏 */
+        .status-bar {
+            height: 44px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 20px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        
+        .status-icons {
+            display: flex;
+            gap: 5px;
+            align-items: center;
+        }
+        
+        /* 导航栏 */
+        .nav-header {
+            padding: 8px 12px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 0.5px solid #1c1c1e;
+        }
+        
+        .nav-back {
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #0a84ff;
+            font-size: 24px;
+            text-decoration: none;
+        }
+        
+        .nav-center {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        .nav-title {
+            font-size: 17px;
+            font-weight: 600;
+        }
+        
+        .nav-status {
+            font-size: 12px;
+            color: #34c759;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        
+        .nav-status::before {
+            content: '';
+            width: 6px;
+            height: 6px;
+            background: #34c759;
+            border-radius: 50%;
+        }
+        
+        /* 消息列表 */
+        .message-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        
+        .message {
+            display: flex;
+            gap: 8px;
+            max-width: 90%;
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        .message.incoming {
+            align-self: flex-start;
+        }
+        
+        .message.outgoing {
+            align-self: flex-end;
+            flex-direction: row-reverse;
+        }
+        
+        .message-avatar {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+        
+        .message-content-wrapper {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .message-content {
+            background: #1c1c1e;
+            padding: 12px 16px;
+            border-radius: 18px;
+            font-size: 15px;
+            line-height: 1.6;
+            word-wrap: break-word;
+        }
+        
+        .message.outgoing .message-content {
+            background: #0a84ff;
+        }
+        
+        .message-time {
+            font-size: 11px;
+            color: #8e8e93;
+            margin-top: 4px;
+            margin-left: 4px;
+        }
+        
+        /* Markdown 样式 */
+        .markdown-content h1, .markdown-content h2, .markdown-content h3 {
+            margin: 12px 0 8px;
+            font-weight: 600;
+        }
+        
+        .markdown-content h1 {
+            font-size: 18px;
+            border-bottom: 1px solid #3a3a3c;
+            padding-bottom: 8px;
+        }
+        
+        .markdown-content h2 {
+            font-size: 16px;
+            color: #0a84ff;
+        }
+        
+        .markdown-content h3 {
+            font-size: 15px;
+        }
+        
+        .markdown-content p {
+            margin: 8px 0;
+        }
+        
+        .markdown-content ul, .markdown-content ol {
+            margin: 8px 0;
+            padding-left: 20px;
+        }
+        
+        .markdown-content li {
+            margin: 4px 0;
+        }
+        
+        .markdown-content code {
+            background: rgba(10, 132, 255, 0.2);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 13px;
+            color: #0a84ff;
+        }
+        
+        .markdown-content pre {
+            background: #0d0d0d;
+            padding: 12px;
+            border-radius: 10px;
+            overflow-x: auto;
+            margin: 8px 0;
+            border: 1px solid #2c2c2e;
+        }
+        
+        .markdown-content pre code {
+            background: transparent;
+            padding: 0;
+            color: #fff;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+        
+        .markdown-content blockquote {
+            border-left: 3px solid #0a84ff;
+            padding-left: 12px;
+            margin: 8px 0;
+            color: #8e8e93;
+        }
+        
+        .markdown-content table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 12px 0;
+            font-size: 13px;
+        }
+        
+        .markdown-content th, .markdown-content td {
+            border: 1px solid #3a3a3c;
+            padding: 8px 12px;
+            text-align: left;
+        }
+        
+        .markdown-content th {
+            background: #1c1c1e;
+            font-weight: 600;
+        }
+        
+        .markdown-content a {
+            color: #0a84ff;
+            text-decoration: none;
+        }
+        
+        .markdown-content strong {
+            font-weight: 600;
+            color: #fff;
+        }
+        
+        .markdown-content em {
+            font-style: italic;
+            color: #8e8e93;
+        }
+        
+        /* 代码块标题栏 */
+        .code-block {
+            background: #0d0d0d;
+            border-radius: 12px;
+            overflow: hidden;
+            margin: 8px 0;
+            border: 1px solid #2c2c2e;
+        }
+        
+        .code-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            background: #1c1c1e;
+            border-bottom: 1px solid #2c2c2e;
+        }
+        
+        .code-lang {
+            font-size: 12px;
+            color: #8e8e93;
+            text-transform: uppercase;
+        }
+        
+        .code-copy {
+            font-size: 12px;
+            color: #0a84ff;
+            background: none;
+            border: none;
+        }
+        
+        .code-content {
+            padding: 12px;
+            overflow-x: auto;
+        }
+        
+        .code-content code {
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 12px;
+            line-height: 1.6;
+            color: #fff;
+        }
+        
+        /* 图片消息 */
+        .image-message {
+            max-width: 280px;
+            border-radius: 16px;
+            overflow: hidden;
+            background: #1c1c1e;
+        }
+        
+        .image-message img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+        
+        .image-caption {
+            padding: 10px 14px;
+            font-size: 14px;
+            color: #8e8e93;
+        }
+        
+        /* 图片网格 */
+        .image-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 4px;
+            max-width: 280px;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+        
+        .image-grid-item {
+            aspect-ratio: 1;
+            background: #1c1c1e;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+        }
+        
+        .image-grid-item.more {
+            position: relative;
+        }
+        
+        .image-grid-item.more::after {
+            content: '+3';
+            position: absolute;
+            inset: 0;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            color: #fff;
+        }
+        
+        /* 视频消息 */
+        .video-message {
+            max-width: 280px;
+            border-radius: 16px;
+            overflow: hidden;
+            background: #1c1c1e;
+            position: relative;
+        }
+        
+        .video-thumbnail {
+            width: 100%;
+            aspect-ratio: 16/9;
+            background: linear-gradient(135deg, #1c1c1e 0%, #2c2c2e 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        
+        .video-play-btn {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: rgba(0,0,0,0.7);
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            border: 2px solid rgba(255,255,255,0.3);
+        }
+        
+        .video-duration {
+            position: absolute;
+            bottom: 8px;
+            right: 8px;
+            padding: 4px 8px;
+            background: rgba(0,0,0,0.8);
+            border-radius: 6px;
+            font-size: 12px;
+            color: #fff;
+        }
+        
+        .video-info {
+            padding: 12px 14px;
+        }
+        
+        .video-title {
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 4px;
+        }
+        
+        .video-meta {
+            font-size: 12px;
+            color: #8e8e93;
+        }
+        
+        /* 网页卡片 */
+        .link-card {
+            max-width: 320px;
+            background: #1c1c1e;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 1px solid #2c2c2e;
+        }
+        
+        .link-image {
+            width: 100%;
+            height: 140px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 48px;
+        }
+        
+        .link-content {
+            padding: 14px;
+        }
+        
+        .link-title {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 6px;
+            line-height: 1.4;
+        }
+        
+        .link-desc {
+            font-size: 13px;
+            color: #8e8e93;
+            line-height: 1.5;
+            margin-bottom: 10px;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        
+        .link-url {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: #8e8e93;
+        }
+        
+        .link-favicon {
+            width: 16px;
+            height: 16px;
+            border-radius: 4px;
+            background: #0a84ff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+        }
+        
+        /* 文件消息 */
+        .file-message {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px;
+            background: #1c1c1e;
+            border-radius: 16px;
+            max-width: 280px;
+        }
+        
+        .file-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #ff9500 0%, #ff6b35 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+        }
+        
+        .file-info {
+            flex: 1;
+            min-width: 0;
+        }
+        
+        .file-name {
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .file-meta {
+            font-size: 12px;
+            color: #8e8e93;
+        }
+        
+        .file-download {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: rgba(10, 132, 255, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            color: #0a84ff;
+        }
+        
+        /* 输入区域 */
+        .input-area {
+            padding: 8px 12px 34px;
+            background: #000;
+            border-top: 0.5px solid #1c1c1e;
+        }
+        
+        .input-toolbar {
+            display: flex;
+            gap: 16px;
+            padding: 8px 4px;
+            margin-bottom: 8px;
+        }
+        
+        .toolbar-btn {
+            font-size: 22px;
+            color: #8e8e93;
+            background: none;
+            border: none;
+            transition: color 0.2s;
+        }
+        
+        .toolbar-btn:active {
+            color: #0a84ff;
+        }
+        
+        .input-container {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+        }
+        
+        .input-field {
+            flex: 1;
+            background: #1c1c1e;
+            border: none;
+            border-radius: 20px;
+            padding: 12px 16px;
+            color: #fff;
+            font-size: 16px;
+            outline: none;
+            max-height: 120px;
+            resize: none;
+            min-height: 44px;
+        }
+        
+        .input-field::placeholder {
+            color: #8e8e93;
+        }
+        
+        .send-btn {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: #0a84ff;
+            border: none;
+            color: #fff;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- 状态栏 -->
+        <div class="status-bar">
+            <span>9:41</span>
+            <div class="status-icons">
+                <span>📶</span>
+                <span>📡</span>
+                <span>🔋</span>
+            </div>
+        </div>
+        
+        <!-- 导航栏 -->
+        <div class="nav-header">
+            <a href="index.html" class="nav-back">‹</a>
+            <div class="nav-center">
+                <span class="nav-title">Claude</span>
+                <span class="nav-status">在线</span>
+            </div>
+            <div style="width: 36px;"></div>
+        </div>
+        
+        <!-- 消息列表 -->
+        <div class="message-list">
+            <!-- 说明文字 -->
+            <div style="text-align: center; color: #8e8e93; font-size: 12px; margin-bottom: 16px;">
+                富媒体消息示例
+            </div>
+            
+            <!-- Markdown 消息 -->
+            <div class="message incoming">
+                <div class="message-avatar">🤖</div>
+                <div class="message-content-wrapper">
+                    <div class="message-content markdown-content">
+                        <h2>📊 项目进度报告</h2>
+                        <p>本周完成了以下<strong>核心功能</strong>：</p>
+                        <ul>
+                            <li>✅ 用户认证系统</li>
+                            <li>✅ 消息实时同步</li>
+                            <li>🔄 语音输入（进行中）</li>
+                        </ul>
+                        
+                        <h3>💻 关键代码</h3>
+                        <div class="code-block">
+                            <div class="code-header">
+                                <span class="code-lang">Swift</span>
+                                <button class="code-copy">复制</button>
+                            </div>
+                            <div class="code-content">
+                                <code>func connectWebSocket() {
+    let url = URL(string: "wss://api.example.com/ws")!
+    webSocketTask = session.webSocketTask(with: url)
+    webSocketTask?.resume()
+    receiveMessage()
+}</code>
+                            </div>
+                        </div>
+                        
+                        <p>性能数据：</p>
+                        <table>
+                            <tr>
+                                <th>指标</th>
+                                <th>数值</th>
+                                <th>状态</th>
+                            </tr>
+                            <tr>
+                                <td>响应时间</td>
+                                <td><code>120ms</code></td>
+                                <td>🟢 优秀</td>
+                            </tr>
+                            <tr>
+                                <td>内存占用</td>
+                                <td><code>45MB</code></td>
+                                <td>🟢 正常</td>
+                            </tr>
+                        </table>
+                        
+                        <blockquote>
+                            详细文档请查看 <a href="#">Wiki 页面</a>
+                        </blockquote>
+                    </div>
+                    <div class="message-time">10:30</div>
+                </div>
+            </div>
+            
+            <!-- 图片消息 - 单张 -->
+            <div class="message incoming">
+                <div class="message-avatar">🤖</div>
+                <div class="message-content-wrapper">
+                    <div class="image-message">
+                        <div style="width: 100%; aspect-ratio: 16/10; background: linear-gradient(135deg, #1c1c1e 0%, #2c2c2e 50%, #1c1c1e 100%); display: flex; align-items: center; justify-content: center; font-size: 48px;">
+                            🎨
+                        </div>
+                        <div class="image-caption">新的 UI 设计方案，深色主题</div>
+                    </div>
+                    <div class="message-time">10:32</div>
+                </div>
+            </div>
+            
+            <!-- 图片网格 -->
+            <div class="message incoming">
+                <div class="message-avatar">🤖</div>
+                <div class="message-content-wrapper">
+                    <div class="image-grid">
+                        <div class="image-grid-item">🖼️</div>
+                        <div class="image-grid-item">🖼️</div>
+                        <div class="image-grid-item">🖼️</div>
+                        <div class="image-grid-item more">🖼️</div>
+                    </div>
+                    <div class="message-time">10:33</div>
+                </div>
+            </div>
+            
+            <!-- 视频消息 -->
+            <div class="message incoming">
+                <div class="message-avatar">🤖</div>
+                <div class="message-content-wrapper">
+                    <div class="video-message">
+                        <div class="video-thumbnail">
+                            <div class="video-play-btn">▶️</div>
+                            <span class="video-duration">03:45</span>
+                        </div>
+                        <div class="video-info">
+                            <div class="video-title">产品演示视频</div>
+                            <div class="video-meta">24.5 MB · 1080p</div>
+                        </div>
+                    </div>
+                    <div class="message-time">10:35</div>
+                </div>
+            </div>
+            
+            <!-- 网页卡片 -->
+            <div class="message incoming">
+                <div class="message-avatar">🤖</div>
+                <div class="message-content-wrapper">
+                    <div class="link-card">
+                        <div class="link-image">📄</div>
+                        <div class="link-content">
+                            <div class="link-title">OpenClaw - 开源 AI 助手框架</div>
+                            <div class="link-desc">OpenClaw 是一个开源的 AI 助手框架，支持多种消息渠道，可扩展的插件系统，让每个人都能拥有自己的 AI 助手。</div>
+                            <div class="link-url">
+                                <div class="link-favicon">🌐</div>
+                                <span>openclaw.ai</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="message-time">10:38</div>
+                </div>
+            </div>
+            
+            <!-- 文件消息 -->
+            <div class="message incoming">
+                <div class="message-avatar">🤖</div>
+                <div class="message-content-wrapper">
+                    <div class="file-message">
+                        <div class="file-icon">📄</div>
+                        <div class="file-info">
+                            <div class="file-name">产品需求文档_v2.pdf</div>
+                            <div class="file-meta">PDF · 2.4 MB</div>
+                        </div>
+                        <div class="file-download">⬇️</div>
+                    </div>
+                    <div class="message-time">10:40</div>
+                </div>
+            </div>
+            
+            <!-- 用户回复 -->
+            <div class="message outgoing">
+                <div class="message-avatar" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">👤</div>
+                <div class="message-content-wrapper">
+                    <div class="message-content">收到，我查看一下文档 👍</div>
+                    <div class="message-time">10:41</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 输入区域 -->
+        <div class="input-area">
+            <div class="input-toolbar">
+                <button class="toolbar-btn">📷</button>
+                <button class="toolbar-btn">🖼️</button>
+                <button class="toolbar-btn">📎</button>
+                <button class="toolbar-btn">🎤</button>
+                <button class="toolbar-btn">😊</button>
+            </div>
+            
+            <div class="input-container">
+                <textarea class="input-field" placeholder="输入消息..." rows="1"></textarea>
+                <button class="send-btn">➤</button>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

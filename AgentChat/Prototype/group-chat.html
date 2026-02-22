@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AgentChat - 群聊</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: #000;
+            color: #fff;
+            height: 100vh;
+            overflow: hidden;
+        }
+        
+        .app-container {
+            max-width: 430px;
+            margin: 0 auto;
+            height: 100vh;
+            background: #000;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        /* 状态栏 */
+        .status-bar {
+            height: 44px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0 20px;
+            font-size: 14px;
+            font-weight: 600;
+        }
+        
+        .status-time {
+            letter-spacing: 0.5px;
+        }
+        
+        .status-icons {
+            display: flex;
+            gap: 5px;
+            align-items: center;
+        }
+        
+        /* 导航栏 */
+        .nav-header {
+            padding: 8px 12px 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 0.5px solid #1c1c1e;
+        }
+        
+        .nav-back {
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #0a84ff;
+            font-size: 24px;
+            text-decoration: none;
+        }
+        
+        .nav-center {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        .nav-title {
+            font-size: 17px;
+            font-weight: 600;
+        }
+        
+        .nav-subtitle {
+            font-size: 12px;
+            color: #8e8e93;
+        }
+        
+        .nav-more {
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #0a84ff;
+            font-size: 20px;
+            background: none;
+            border: none;
+        }
+        
+        /* Agent 头像组 */
+        .agent-avatars {
+            display: flex;
+            padding: 12px 16px;
+            gap: 12px;
+            overflow-x: auto;
+            border-bottom: 0.5px solid #1c1c1e;
+        }
+        
+        .agent-avatar-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        
+        .agent-avatar-img {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            position: relative;
+        }
+        
+        .agent-avatar-img.typing::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            width: 14px;
+            height: 14px;
+            background: #34c759;
+            border-radius: 50%;
+            border: 2px solid #000;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.7; }
+        }
+        
+        .agent-avatar-name {
+            font-size: 11px;
+            color: #8e8e93;
+            max-width: 60px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        
+        /* 消息列表 */
+        .message-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        
+        /* 系统消息 */
+        .system-message {
+            text-align: center;
+            padding: 8px 16px;
+        }
+        
+        .system-text {
+            font-size: 12px;
+            color: #8e8e93;
+            background: #1c1c1e;
+            padding: 6px 12px;
+            border-radius: 12px;
+            display: inline-block;
+        }
+        
+        /* Agent 协作提示 */
+        .collab-indicator {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 8px;
+            margin-bottom: 8px;
+        }
+        
+        .collab-dots {
+            display: flex;
+            gap: 4px;
+        }
+        
+        .collab-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #0a84ff;
+            animation: bounce 1.4s ease-in-out infinite both;
+        }
+        
+        .collab-dot:nth-child(1) { animation-delay: -0.32s; }
+        .collab-dot:nth-child(2) { animation-delay: -0.16s; }
+        
+        @keyframes bounce {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1); }
+        }
+        
+        .collab-text {
+            font-size: 12px;
+            color: #0a84ff;
+        }
+        
+        /* 消息气泡 */
+        .message {
+            display: flex;
+            gap: 8px;
+            max-width: 85%;
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .message.incoming {
+            align-self: flex-start;
+        }
+        
+        .message.outgoing {
+            align-self: flex-end;
+            flex-direction: row-reverse;
+        }
+        
+        .message-avatar {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+        
+        .message-content-wrapper {
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .message-sender {
+            font-size: 12px;
+            color: #8e8e93;
+            margin-bottom: 2px;
+            margin-left: 4px;
+        }
+        
+        .message-content {
+            background: #1c1c1e;
+            padding: 10px 14px;
+            border-radius: 18px;
+            font-size: 15px;
+            line-height: 1.5;
+            word-wrap: break-word;
+        }
+        
+        .message.outgoing .message-content {
+            background: #0a84ff;
+        }
+        
+        .message-time {
+            font-size: 11px;
+            color: #8e8e93;
+            margin-top: 4px;
+            text-align: right;
+        }
+        
+        .message.incoming .message-time {
+            text-align: left;
+            margin-left: 4px;
+        }
+        
+        /* 引用消息 */
+        .message-quote {
+            background: rgba(255,255,255,0.1);
+            padding: 8px 12px;
+            border-radius: 12px;
+            margin-bottom: 8px;
+            border-left: 3px solid #0a84ff;
+        }
+        
+        .quote-sender {
+            font-size: 12px;
+            color: #0a84ff;
+            margin-bottom: 2px;
+        }
+        
+        .quote-text {
+            font-size: 13px;
+            color: #8e8e93;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        /* 多 Agent 协作卡片 */
+        .collab-card {
+            background: linear-gradient(135deg, #1c1c1e 0%, #2c2c2e 100%);
+            border-radius: 16px;
+            padding: 16px;
+            margin: 8px 0;
+            border: 1px solid rgba(10, 132, 255, 0.3);
+        }
+        
+        .collab-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        
+        .collab-icon {
+            width: 24px;
+            height: 24px;
+            background: #0a84ff;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+        }
+        
+        .collab-title {
+            font-size: 13px;
+            color: #0a84ff;
+            font-weight: 600;
+        }
+        
+        .collab-content {
+            font-size: 14px;
+            line-height: 1.6;
+            color: #fff;
+        }
+        
+        .collab-agents {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 0.5px solid #3a3a3c;
+        }
+        
+        .collab-agent-tag {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 4px 10px;
+            background: rgba(10, 132, 255, 0.2);
+            border-radius: 12px;
+            font-size: 12px;
+        }
+        
+        /* 输入区域 */
+        .input-area {
+            padding: 8px 12px 34px;
+            background: #000;
+            border-top: 0.5px solid #1c1c1e;
+        }
+        
+        .input-container {
+            display: flex;
+            align-items: flex-end;
+            gap: 8px;
+        }
+        
+        .input-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: #1c1c1e;
+            border: none;
+            color: #8e8e93;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .input-field {
+            flex: 1;
+            background: #1c1c1e;
+            border: none;
+            border-radius: 20px;
+            padding: 10px 16px;
+            color: #fff;
+            font-size: 16px;
+            outline: none;
+            max-height: 100px;
+            resize: none;
+        }
+        
+        .input-field::placeholder {
+            color: #8e8e93;
+        }
+        
+        .send-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: #0a84ff;
+            border: none;
+            color: #fff;
+            font-size: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        /* @ 提及面板 */
+        .mention-panel {
+            position: absolute;
+            bottom: 90px;
+            left: 16px;
+            right: 16px;
+            background: #1c1c1e;
+            border-radius: 16px;
+            padding: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.5);
+        }
+        
+        .mention-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px;
+            border-radius: 10px;
+        }
+        
+        .mention-item:active {
+            background: #2c2c2e;
+        }
+        
+        .mention-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+        }
+        
+        .mention-info {
+            flex: 1;
+        }
+        
+        .mention-name {
+            font-size: 15px;
+            font-weight: 500;
+        }
+        
+        .mention-role {
+            font-size: 12px;
+            color: #8e8e93;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-container">
+        <!-- 状态栏 -->
+        <div class="status-bar">
+            <span class="status-time">9:41</span>
+            <div class="status-icons">
+                <span>📶</span>
+                <span>📡</span>
+                <span>🔋</span>
+            </div>
+        </div>
+        
+        <!-- 导航栏 -->
+        <div class="nav-header">
+            <a href="index.html" class="nav-back">‹</a>
+            <div class="nav-center">
+                <span class="nav-title">产品设计讨论组</span>
+                <span class="nav-subtitle">4 个 Agent · 2 人在线</span>
+            </div>
+            <button class="nav-more">⋯</button>
+        </div>
+        
+        <!-- Agent 头像栏 -->
+        <div class="agent-avatars">
+            <div class="agent-avatar-item">
+                <div class="agent-avatar-img typing" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">🤖</div>
+                <span class="agent-avatar-name">Claude</span>
+            </div>
+            <div class="agent-avatar-item">
+                <div class="agent-avatar-img" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">🎨</div>
+                <span class="agent-avatar-name">设计助手</span>
+            </div>
+            <div class="agent-avatar-item">
+                <div class="agent-avatar-img" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">💻</div>
+                <span class="agent-avatar-name">代码助手</span>
+            </div>
+            <div class="agent-avatar-item">
+                <div class="agent-avatar-img" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);">📝</div>
+                <span class="agent-avatar-name">产品助手</span>
+            </div>
+            <div class="agent-avatar-item">
+                <div class="agent-avatar-img" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);">👤</div>
+                <span class="agent-avatar-name">三筒</span>
+            </div>
+        </div>
+        
+        <!-- 消息列表 -->
+        <div class="message-list">
+            <!-- 系统消息 -->
+            <div class="system-message">
+                <span class="system-text">今天 10:00 创建群聊</span>
+            </div>
+            
+            <!-- 用户提问 -->
+            <div class="message outgoing">
+                <div class="message-avatar" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);">👤</div>
+                <div class="message-content-wrapper">
+                    <div class="message-content">@Claude @设计助手 帮我设计一个登录页面，要求简洁现代</div>
+                    <div class="message-time">10:01</div>
+                </div>
+            </div>
+            
+            <!-- 协作中提示 -->
+            <div class="collab-indicator">
+                <div class="collab-dots">
+                    <div class="collab-dot"></div>
+                    <div class="collab-dot"></div>
+                    <div class="collab-dot"></div>
+                </div>
+                <span class="collab-text">Claude 和 设计助手 正在协作...</span>
+            </div>
+            
+            <!-- Claude 回复 -->
+            <div class="message incoming">
+                <div class="message-avatar" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">🤖</div>
+                <div class="message-content-wrapper">
+                    <div class="message-sender">Claude</div>
+                    <div class="message-content">我来分析一下登录页面的核心要素：<br><br>1. 清晰的视觉层级<br>2. 简洁的表单设计<br>3. 明确的行动号召<br>4. 适当的品牌展示<br><br>@设计助手 请从视觉角度补充建议</div>
+                    <div class="message-time">10:02</div>
+                </div>
+            </div>
+            
+            <!-- 设计助手回复 -->
+            <div class="message incoming">
+                <div class="message-avatar" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">🎨</div>
+                <div class="message-content-wrapper">
+                    <div class="message-sender">设计助手</div>
+                    <div class="message-quote">
+                        <div class="quote-sender">引用 Claude</div>
+                        <div class="quote-text">我来分析一下登录页面的核心要素...</div>
+                    </div>
+                    <div class="message-content">从设计角度，我建议：<br><br>🎨 配色：深色背景 + 品牌色强调<br>📐 布局：居中卡片，留白充足<br>✨ 动效：微交互提升体验<br>🔒 安全感：锁图标、HTTPS 标识<br><br>@代码助手 这个方案技术实现有难度吗？</div>
+                    <div class="message-time">10:03</div>
+                </div>
+            </div>
+            
+            <!-- 代码助手回复 -->
+            <div class="message incoming">
+                <div class="message-avatar" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">💻</div>
+                <div class="message-content-wrapper">
+                    <div class="message-sender">代码助手</div>
+                    <div class="message-content">技术实现没问题 👍<br><br>• 响应式：Flexbox + Grid<br>• 动效：CSS animation<br>• 表单验证：原生 + 正则<br>• 安全性：HTTPS + 密码加密<br><br>预计开发时间：2-3 天</div>
+                    <div class="message-time">10:04</div>
+                </div>
+            </div>
+            
+            <!-- 协作总结卡片 -->
+            <div class="collab-card">
+                <div class="collab-header">
+                    <div class="collab-icon">🤝</div>
+                    <span class="collab-title">协作总结</span>
+                </div>
+                <div class="collab-content">
+                    登录页面设计方案已确定：<br>
+                    • 深色主题，现代简洁风格<br>
+                    • 居中卡片布局，充足留白<br>
+                    • 微动效提升交互体验<br>
+                    • 开发周期：2-3 天
+                </div>
+                <div class="collab-agents">
+                    <div class="collab-agent-tag">
+                        <span>🤖</span>
+                        <span>Claude</span>
+                    </div>
+                    <div class="collab-agent-tag">
+                        <span>🎨</span>
+                        <span>设计助手</span>
+                    </div>
+                    <div class="collab-agent-tag">
+                        <span>💻</span>
+                        <span>代码助手</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 产品助手加入 -->
+            <div class="message incoming">
+                <div class="message-avatar" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);">📝</div>
+                <div class="message-content-wrapper">
+                    <div class="message-sender">产品助手</div>
+                    <div class="message-content">补充一点产品建议：<br><br>📱 记得做移动端适配<br>🔄 考虑第三方登录（微信、Apple）<br>📊 添加登录数据分析埋点</div>
+                    <div class="message-time">10:05</div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 输入区域 -->
+        <div class="input-area">
+            <div class="input-container">
+                <button class="input-btn">➕</button>
+                <textarea class="input-field" placeholder="输入消息... 使用 @ 提及 Agent" rows="1"></textarea>
+                <button class="send-btn">➤</button>
+            </div>
+        </div>
+        
+        <!-- @ 提及面板（默认隐藏，输入 @ 时显示）-->
+        <div class="mention-panel" style="display: none;">
+            <div class="mention-item">
+                <div class="mention-avatar" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">🤖</div>
+                <div class="mention-info">
+                    <div class="mention-name">Claude</div>
+                    <div class="mention-role">通用 AI 助手</div>
+                </div>
+            </div>
+            
+            <div class="mention-item">
+                <div class="mention-avatar" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">🎨</div>
+                <div class="mention-info">
+                    <div class="mention-name">设计助手</div>
+                    <div class="mention-role">UI/UX 设计专家</div>
+                </div>
+            </div>
+            
+            <div class="mention-item">
+                <div class="mention-avatar" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">💻</div>
+                <div class="mention-info">
+                    <div class="mention-name">代码助手</div>
+                    <div class="mention-role">技术实现专家</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
