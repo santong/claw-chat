@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 // MARK: - Logger Extensions
 
@@ -14,11 +15,11 @@ extension Logger {
 
 // MARK: - View Extensions
 
-import SwiftUI
-
 extension View {
     func hideKeyboard() {
+        #if canImport(UIKit)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        #endif
     }
 }
 
@@ -60,15 +61,5 @@ struct HMAC {
     static func sha256(_ data: String, key: String) -> Data {
         // 简化实现，实际使用 CryptoKit
         return Data((data + key).utf8)
-    }
-}
-
-// MARK: - UIApplication Helper
-
-import UIKit
-
-extension UIApplication {
-    static var shared: UIApplication {
-        UIApplication()
     }
 }
