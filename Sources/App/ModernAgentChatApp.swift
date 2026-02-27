@@ -79,7 +79,11 @@ struct ContentView: View {
                     case .settings:
                         SettingsView()
                     case .agentConfig(let agent):
-                        AgentConfigView(agent: agent)
+                        AgentConfigView(
+                            agent: agent,
+                            agentRepository: AgentRepository(context: context),
+                            onSave: { }
+                        )
                     }
                 }
         }
@@ -230,35 +234,4 @@ struct AvatarView: View {
     }
 }
 
-// MARK: - Settings View
-
-struct SettingsView: View {
-    @Environment(Router.self) private var router
-    
-    var body: some View {
-        List {
-            Section("语音") {
-                Toggle("语音识别", isOn: .constant(true))
-                Toggle("语音播报", isOn: .constant(true))
-            }
-            
-            Section("关于") {
-                LabeledContent("版本", value: "1.0.0")
-            }
-        }
-        .navigationTitle("设置")
-    }
-}
-
-// MARK: - Agent Config View
-
-struct AgentConfigView: View {
-    let agent: Agent?
-    
-    var body: some View {
-        Form {
-            Text(agent?.name ?? "New Agent")
-        }
-        .navigationTitle(agent == nil ? "新建 Agent" : "编辑 Agent")
-    }
-}
+// SettingsView 和 AgentConfigView 已在 Sources/Presentation/Settings/SettingsView.swift 中定义

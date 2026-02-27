@@ -418,3 +418,127 @@ struct TypingIndicator: View {
         }
     }
 }
+
+// MARK: - Member Status
+
+/// 成员在线状态
+struct MemberStatus: Sendable {
+    let isOnline: Bool
+    let isTyping: Bool
+    
+    init(isOnline: Bool = false, isTyping: Bool = false) {
+        self.isOnline = isOnline
+        self.isTyping = isTyping
+    }
+}
+
+// MARK: - Group Chat View Model
+
+/// 群聊视图模型
+@MainActor
+class GroupChatViewModel: ObservableObject {
+    // MARK: - Published Properties
+    
+    @Published var conversation: Conversation
+    @Published var messages: [Message] = []
+    @Published var memberStatuses: [UUID: MemberStatus] = [:]
+    @Published var typingUserIds: [UUID] = []
+    @Published var inputText: String = ""
+    @Published var showMentionPicker: Bool = false
+    
+    // MARK: - Private Properties
+    
+    private var messageQueue: [Message] = []
+    
+    // MARK: - Initialization
+    
+    init(conversation: Conversation) {
+        self.conversation = conversation
+        loadMockData()
+    }
+    
+    // MARK: - Mock Data (for prototyping)
+    
+    private func loadMockData() {
+        // 创建一些模拟成员
+        let member1 = UUID()
+        let member2 = UUID()
+        let member3 = UUID()
+        
+        memberStatuses = [
+            member1: MemberStatus(isOnline: true, isTyping: false),
+            member2: MemberStatus(isOnline: true, isTyping: true),
+            member3: MemberStatus(isOnline: false, isTyping: false)
+        ]
+        
+        // 创建一些模拟消息
+        let conversationId = conversation.id
+        messages = [
+            Message(
+                id: UUID(),
+                conversationId: conversationId,
+                agentId: member1,
+                senderType: .agent,
+                content: .text("大家好！我是 Agent 1，很高兴加入这个群聊。"),
+                version: VersionVector(deviceId: "mock", timestamp: Date().timeIntervalSince1970, sequence: 1)
+            ),
+            Message(
+                id: UUID(),
+                conversationId: conversationId,
+                agentId: nil,
+                senderType: .user,
+                content: .text("欢迎！我们一起来看看这个项目吧。"),
+                version: VersionVector(deviceId: "mock", timestamp: Date().timeIntervalSince1970, sequence: 2)
+            ),
+            Message(
+                id: UUID(),
+                conversationId: conversationId,
+                agentId: member2,
+                senderType: .agent,
+                content: .text("收到！我正在分析代码结构..."),
+                version: VersionVector(deviceId: "mock", timestamp: Date().timeIntervalSince1970, sequence: 3)
+            )
+        ]
+    }
+    
+    // MARK: - Public Methods
+    
+    func sendMessage() async {
+        guard !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        
+        let content: MessageContent = inputText.hasPrefix("```") 
+            ? .markdown(inputText)
+            : .text(inputText)
+        
+        let message = Message(
+            id: UUID(),
+            conversationId: conversation.id,
+            senderType: .user,
+            content: content,
+            version: VersionVector(deviceId: "local", timestamp: Date().timeIntervalSince1970, sequence: messages.count + 1)
+        )
+        
+        // 添加到本地消息列表
+        messages.append(message)
+        inputText = ""
+        
+        // 模拟发送延迟
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        
+        // TODO: 实际发送到服务器
+    }
+    
+    func addAgent(agentId: UUID) {
+        memberStatuses[agentId] = MemberStatus(isOnline: true, isTyping: false)
+    }
+    
+    func removeAgent(agentId: UUID) {
+        memberStatuses.removeValue(forKey: agentId)
+    }
+    
+    func updateAgentStatus(agentId: UUID, isOnline: Bool, isTyping: Bool) {
+        memberStatuses[agentId] = MemberStatus(isOnline: isOnline, isTyping: isTyping)
+    }
+}

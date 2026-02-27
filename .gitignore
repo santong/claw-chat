@@ -1,0 +1,246 @@
+# AgentChat - OpenClaw IM Client
+# GitIgnore Configuration
+
+# ============================================
+# macOS System Files
+# ============================================
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# ============================================
+# Xcode - User Specific
+# ============================================
+# User settings
+xcuserdata/
+*.xcuserstate
+project.xcworkspace/xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+*.xcodeproj/*
+!*.xcodeproj/project.pbxproj
+!*.xcodeproj/xcshareddata/
+!*.xcodeproj/project.xcworkspace/
+!*.xcworkspace/contents.xcworkspacedata
+/*.gcno
+**/xcshareddata/WorkspaceSettings.xcsettings
+
+# ============================================
+# Xcode - Build Products
+# ============================================
+build/
+DerivedData/
+*.moved-aside
+*.pbxuser
+!default.pbxuser
+*.mode1v3
+!default.mode1v3
+*.mode2v3
+!default.mode2v3
+*.perspectivev3
+!default.perspectivev3
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.app
+*.ipa
+*.appex
+*.framework
+*.xcarchive
+
+# ============================================
+# Swift Package Manager
+# ============================================
+.build/
+Package.resolved
+.swiftpm/
+.netrc
+
+# ============================================
+# Playgrounds
+# ============================================
+timeline.xctimeline
+playground.xcworkspace
+
+# ============================================
+# SwiftPM Artifacts
+# ============================================
+*.xcodeproj
+# Note: AgentChat.xcodeproj was a temporary project and has been removed
+
+# ============================================
+# AgentChat / OpenClaw Specific
+# ============================================
+
+# Temporary project directories (created by setup scripts)
+AgentChatApp/
+iOSApp/
+
+# Sensitive Configuration Files
+# Contains API keys, device tokens, auth credentials
+Config-Local.xcconfig
+*.local.xcconfig
+.openclaw/
+openclaw.json
+agentchat.json
+
+# Device tokens and credentials (stored in Keychain, not repo)
+*.device_token
+*.credential
+*.pem
+*.p12
+*.key
+
+# Local development environment
+.env
+.env.local
+.env.development
+.env.production
+
+# User-specific OpenClaw configurations
+# (contains personal gateway URLs, tokens)
+OpenClawConfigs/
+InstanceConfigs/
+
+# ============================================
+# App Data & Cache (Local Development)
+# ============================================
+
+# Audio recordings (temporary)
+Audio/
+*.m4a
+*.wav
+*.mp3
+Recordings/
+
+# Cache and temporary files
+Cache/
+.tmp/
+temp/
+*.tmp
+
+# Message attachments (local dev)
+Attachments/
+Downloads/
+
+# SwiftData local store (dev)
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.store
+
+# ============================================
+# Logs
+# ============================================
+*.log
+Logs/
+crashlogs/
+DiagnosticReports/
+
+# ============================================
+# IDE & Editor
+# ============================================
+
+# VSCode
+.vscode/
+*.code-workspace
+
+# AppCode
+.idea/
+*.iml
+
+# Cursor
+.cursor/
+
+# Vim
+*.swp
+*.swo
+*~
+
+# Nova
+.nova/
+
+# ============================================
+# Tools & Scripts
+# ============================================
+
+# Fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+fastlane/.env
+
+# CocoaPods (if added later)
+Pods/
+*.xcworkspace
+!default.xcworkspace
+
+# Carthage
+Carthage/Build/
+Carthage/Checkouts
+
+# Ruby
+*.gem
+.ruby-version
+.ruby-gemset
+
+# Node (if using any node tools)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ============================================
+# Testing
+# ============================================
+coverage/
+*.xcresult
+*.profdata
+
+# ============================================
+# Documentation Build
+# ============================================
+docs/_build/
+docs/.build/
+
+# ============================================
+# Scripts & Utilities
+# ============================================
+# Local helper scripts that shouldn't be shared
+scripts/local/
+scripts/personal/
+
+# ============================================
+# Security - Never Commit
+# ============================================
+secrets/
+*.secret
+*.private
+*.keychain
+secrets.xcconfig
+GoogleService-Info.plist

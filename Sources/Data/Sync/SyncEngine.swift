@@ -1,5 +1,23 @@
 import Foundation
 
+// MARK: - Conflict Resolver
+
+/// 冲突解决器 - 处理本地和远程消息的冲突
+actor ConflictResolver {
+    
+    /// 解决消息冲突
+    /// - Parameters:
+    ///   - local: 本地消息
+    ///   - remote: 远程消息
+    /// - Returns: 解决后的消息
+    func resolve(local: Message, remote: Message) -> Message {
+        // 默认策略：以服务器为准，但保留本地编辑
+        var resolved = remote
+        // 如果本地有未同步的编辑，可以在这里合并
+        return resolved
+    }
+}
+
 // MARK: - Task Cancellable Support
 
 protocol CancellableTask {
@@ -62,7 +80,7 @@ actor SyncEngine {
         isSyncing = true
         defer { isSyncing = false }
         
-        let conversations = await conversationRepository.fetchAll()
+        let conversations = (try? await conversationRepository.fetchAll()) ?? []
         
         await withTaskGroup(of: Void.self) { group in
             for conversation in conversations {
@@ -71,7 +89,7 @@ actor SyncEngine {
                     do {
                         try await self.syncConversation(conversation.id)
                     } catch {
-                        Logger.sync.error("Failed to sync conversation \(conversation.id): \(error)")
+                        print("[Sync] Failed to sync conversation \(conversation.id): \(error)")
                     }
                 }
             }
@@ -101,7 +119,7 @@ actor SyncEngine {
     // MARK: - Private Methods
     
     private func pushLocalChanges(_ conversationId: UUID) async throws {
-        let pendingMessages = await messageRepository.fetchPendingMessages()
+        let pendingMessages = (try? await messageRepository.fetchPendingMessages()) ?? []
         
         for message in pendingMessages where message.conversationId == conversationId {
             // 检查取消
@@ -126,13 +144,13 @@ actor SyncEngine {
                 
             } catch {
                 // 保留 pending 状态，下次再试
-                Logger.sync.warning("Failed to push message \(message.id): \(error)")
+                print("[Sync] Failed to push message \(message.id): \(error)")
             }
         }
     }
     
     private func pullServerChanges(_ conversationId: UUID) async throws {
-        guard let conversation = await conversationRepository.fetch(byId: conversationId) else {
+        guard let conversation = try? await conversationRepository.fetch(byId: conversationId) else {
             return
         }
         
@@ -140,17 +158,17 @@ actor SyncEngine {
         try Task.checkCancellation()
         
         // TODO: 实现分页拉取
-        Logger.sync.debug("Pulling changes for conversation \(conversationId)")
+        print("[Sync] Pulling changes for conversation \(conversationId), \(conversation.title)")
     }
     
     private func processIncomingMessage(_ serverMessage: Message) async {
         // 1. 检查本地是否已存在
-        if let localMessage = await messageRepository.fetch(byClientId: serverMessage.clientId) {
+        if let localMessage = try? await messageRepository.fetch(byClientId: serverMessage.clientId) {
             // 2. 冲突检测与解决
             if serverMessage.version > localMessage.version {
                 // 服务器版本更新，覆盖本地
                 try? await messageRepository.update(serverMessage)
-                Logger.sync.info("Updated message \(serverMessage.id) with server version")
+                print("[Sync] Updated message \(serverMessage.id) with server version")
                 
             } else if serverMessage.version == localMessage.version {
                 // 版本相同但内容不同（并发修改）
@@ -161,16 +179,16 @@ actor SyncEngine {
                 try? await messageRepository.update(resolved)
                 
                 // 通知 UI 有冲突被解决
-                await EventBus.shared.publish(.conflictResolved(resolved.id))
+                await EventBus.shared.publish(.conflictResolved, value: resolved.id)
                 
             } else {
                 // 本地版本更新，忽略服务器
-                Logger.sync.debug("Ignoring older server version for message \(serverMessage.id)")
+                print("[Sync] Ignoring older server version for message \(serverMessage.id)")
             }
         } else {
             // 3. 本地不存在，直接保存
             try? await messageRepository.save(serverMessage)
-            Logger.sync.info("Saved new message \(serverMessage.id) from server")
+            print("[Sync] Saved new message \(serverMessage.id) from server")
         }
     }
 }

@@ -69,7 +69,9 @@ enum NetworkError: LocalizedError {
     
     var isRetryable: Bool {
         switch self {
-        case .offline, .timeout, .serverError(let code) where code >= 500:
+        case .offline, .timeout:
+            return true
+        case .serverError(let code) where code >= 500:
             return true
         default:
             return false
@@ -98,7 +100,6 @@ enum NetworkError: LocalizedError {
 
 enum VoiceError: LocalizedError {
     case permissionDenied
-    case invalidState(current: VoiceState)
     case recordingFailed
     case tooShort(duration: TimeInterval)
     case recognitionFailed
@@ -109,8 +110,6 @@ enum VoiceError: LocalizedError {
         switch self {
         case .permissionDenied:
             return "需要麦克风权限"
-        case .invalidState(let state):
-            return "无效的录音状态: \(state)"
         case .recordingFailed:
             return "录音失败"
         case .tooShort(let duration):

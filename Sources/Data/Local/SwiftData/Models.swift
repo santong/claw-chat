@@ -127,10 +127,19 @@ final class AgentModel {
     var name: String
     var avatarEmoji: String
     var avatarGradient: [String]
-    var webhookURL: String
-    var apiKeyReference: String?
-    var systemPrompt: String?
+    
+    // AI Provider 配置（新架构）
+    var providerTypeRaw: String
+    var providerConfigId: UUID?
     var model: String
+    var systemPrompt: String?
+    var temperature: Double
+    var maxTokens: Int?
+    
+    // 兼容旧配置
+    var webhookURL: String?
+    var apiKeyReference: String?
+    
     var capabilities: [String]
     var isOnline: Bool
     var lastSeen: Date?
@@ -141,10 +150,14 @@ final class AgentModel {
         self.name = agent.name
         self.avatarEmoji = agent.avatar.emoji
         self.avatarGradient = agent.avatar.gradient
+        self.providerTypeRaw = agent.providerType.rawValue
+        self.providerConfigId = agent.providerConfigId
+        self.model = agent.model
+        self.systemPrompt = agent.systemPrompt
+        self.temperature = agent.temperature
+        self.maxTokens = agent.maxTokens
         self.webhookURL = agent.webhookURL
         self.apiKeyReference = agent.apiKeyReference
-        self.systemPrompt = agent.systemPrompt
-        self.model = agent.model
         self.capabilities = agent.capabilities.map { $0.rawValue }
         self.isOnline = agent.isOnline
         self.lastSeen = agent.lastSeen
@@ -160,10 +173,14 @@ final class AgentModel {
                 emoji: avatarEmoji,
                 gradient: avatarGradient
             ),
+            providerType: AIProviderType(rawValue: providerTypeRaw) ?? .kimi,
+            providerConfigId: providerConfigId,
+            model: model,
+            systemPrompt: systemPrompt,
+            temperature: temperature,
+            maxTokens: maxTokens,
             webhookURL: webhookURL,
             apiKeyReference: apiKeyReference,
-            systemPrompt: systemPrompt,
-            model: model,
             capabilities: capabilities.compactMap { Capability(rawValue: $0) },
             isOnline: isOnline,
             lastSeen: lastSeen,

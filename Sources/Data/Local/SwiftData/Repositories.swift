@@ -88,16 +88,18 @@ final class MessageRepository {
     }
     
     func fetchPendingMessages() throws -> [Message] {
+        let pendingRaw = MessageState.pending.rawValue
+        let retryingRaw = MessageState.retrying.rawValue
         let descriptor = FetchDescriptor<MessageModel>(
             predicate: #Predicate {
-                ($0.stateRaw == MessageState.pending.rawValue ||
-                 $0.stateRaw == MessageState.retrying.rawValue) &&
+                ($0.stateRaw == pendingRaw ||
+                 $0.stateRaw == retryingRaw) &&
                 !$0.isDeleted
-            },
-            sortBy: [SortDescriptor(\.timestamp)]
+            }
         )
         
-        return try context.fetch(descriptor).map { $0.toMessage() }
+        let results = try context.fetch(descriptor)
+        return results.sorted { $0.timestamp < $1.timestamp }.map { $0.toMessage() }
     }
     
     func delete(_ id: UUID) throws {
@@ -155,14 +157,15 @@ final class ConversationRepository {
     }
     
     func fetchAll() throws -> [Conversation] {
-        let descriptor = FetchDescriptor<ConversationModel>(
-            sortBy: [
-                SortDescriptor(\.isPinned, order: .reverse),
-                SortDescriptor(\.updatedAt, order: .reverse)
-            ]
-        )
-        
-        return try context.fetch(descriptor).map { $0.toConversation() }
+        let descriptor = FetchDescriptor<ConversationModel>()
+        let results = try context.fetch(descriptor)
+        // Manual sort: pinned first, then by updatedAt descending
+        return results.sorted {
+            if $0.isPinned != $1.isPinned {
+                return $0.isPinned && !$1.isPinned
+            }
+            return $0.updatedAt > $1.updatedAt
+        }.map { $0.toConversation() }
     }
     
     func updateSyncToken(_ id: UUID, token: String?) throws {

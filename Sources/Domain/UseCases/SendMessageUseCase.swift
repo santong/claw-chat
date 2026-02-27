@@ -1,5 +1,8 @@
 import Foundation
 import SwiftData
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - Send Message Use Case
 
@@ -20,7 +23,11 @@ final class SendMessageUseCase {
     
     func execute(content: MessageContent, in conversationId: UUID) async throws -> Message {
         let deviceId = await MainActor.run {
+            #if canImport(UIKit)
             UIDevice.current.identifierForVendor?.uuidString ?? UUID().uuidString
+            #else
+            UUID().uuidString
+            #endif
         }
         
         var message = Message(
@@ -47,7 +54,7 @@ final class SendMessageUseCase {
         let response = try await webhookClient.sendMessage(message, to: "")
         
         // Update state
-        message.state = .delivered
+        message.state = MessageState.delivered
         message.serverId = response.id
         
         try await MainActor.run {

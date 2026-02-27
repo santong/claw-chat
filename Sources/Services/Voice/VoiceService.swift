@@ -1,6 +1,58 @@
 import Foundation
 import AVFoundation
 
+// MARK: - Voice State
+
+enum VoiceState: Equatable {
+    case idle
+    case preparing
+    case recording(startTime: Date)
+    case processing
+    case playing(url: URL)
+    case error(VoiceError)
+    
+    static func == (lhs: VoiceState, rhs: VoiceState) -> Bool {
+        switch (lhs, rhs) {
+        case (.idle, .idle),
+             (.preparing, .preparing),
+             (.processing, .processing):
+            return true
+        case let (.recording(l), .recording(r)):
+            return l == r
+        case let (.playing(l), .playing(r)):
+            return l == r
+        case let (.error(l), .error(r)):
+            return l.localizedDescription == r.localizedDescription
+        default:
+            return false
+        }
+    }
+}
+
+// MARK: - Voice Recording
+
+struct VoiceRecording: Identifiable {
+    let id: UUID
+    let audioURL: URL
+    let transcribedText: String?
+    let duration: TimeInterval
+    let createdAt: Date
+}
+
+// MARK: - Voice Service Protocol
+
+protocol VoiceService: Actor {
+    var state: VoiceState { get }
+    var recordingDuration: TimeInterval { get }
+    
+    func requestPermission() async -> Bool
+    func startRecording() async throws
+    func stopRecording() async throws -> VoiceRecording
+    func cancelRecording() async
+    func transcribe(_ audioURL: URL) async throws -> String
+    func synthesize(_ text: String) async throws -> URL
+}
+
 // MARK: - Improved Voice Service
 
 actor VoiceServiceImpl: VoiceService {
@@ -11,17 +63,17 @@ actor VoiceServiceImpl: VoiceService {
     private var recordingStartTime: Date?
     private var recordingTask: Task<Void, Never>?
     
-    private let asrProvider: ASRProvider
-    private let ttsProvider: TTSProvider
+    private let asrService: AliyunFunASR
+    private let ttsService: EdgeTTS
     private let fileManager = FileManager.default
     private let audioCleanupTask: AudioCleanupTask
     
     init(
-        asrProvider: ASRProvider = AliyunFunASR(apiKey: ""),
-        ttsProvider: TTSProvider = EdgeTTS()
+        asrService: AliyunFunASR,
+        ttsService: EdgeTTS
     ) {
-        self.asrProvider = asrProvider
-        self.ttsProvider = ttsProvider
+        self.asrService = asrService
+        self.ttsService = ttsService
         self.audioCleanupTask = AudioCleanupTask()
     }
     
@@ -44,17 +96,17 @@ actor VoiceServiceImpl: VoiceService {
     
     func startRecording() async throws {
         guard case .idle = state else {
-            throw VoiceError.invalidState(current: state)
+            throw VoiceError.recordingFailed
         }
         
         // 检查权限
         let authorized = await requestPermission()
         guard authorized else {
-            state = .error(.permissionDenied)
+            state = VoiceState.error(.permissionDenied)
             throw VoiceError.permissionDenied
         }
         
-        state = .preparing
+        state = VoiceState.preparing
         
         do {
             // 配置音频会话
@@ -76,12 +128,12 @@ actor VoiceServiceImpl: VoiceService {
             
             // 开始录音
             guard audioRecorder?.record() == true else {
-                state = .error(.recordingFailed)
+                state = VoiceState.error(.recordingFailed)
                 throw VoiceError.recordingFailed
             }
             
             recordingStartTime = Date()
-            state = .recording(startTime: recordingStartTime!)
+            state = VoiceState.recording(startTime: recordingStartTime!)
             recordingDuration = 0
             
             // 启动超时检测
@@ -98,14 +150,14 @@ actor VoiceServiceImpl: VoiceService {
             }
             
         } catch {
-            state = .error(.audioSessionFailed)
+            state = VoiceState.error(.audioSessionFailed)
             throw VoiceError.audioSessionFailed
         }
     }
     
     func stopRecording() async throws -> VoiceRecording {
         guard case .recording(let startTime) = state else {
-            throw VoiceError.invalidState(current: state)
+            throw VoiceError.recordingFailed
         }
         
         // 取消超时任务
@@ -127,13 +179,13 @@ actor VoiceServiceImpl: VoiceService {
             // 重置状态
             resetState()
             
-            state = .error(.tooShort(duration: duration))
+            state = VoiceState.error(.tooShort(duration: duration))
             throw VoiceError.tooShort(duration: duration)
         }
         
         guard let audioURL = audioRecorder?.url else {
             resetState()
-            state = .error(.recordingFailed)
+            state = VoiceState.error(.recordingFailed)
             throw VoiceError.recordingFailed
         }
         
@@ -176,11 +228,11 @@ actor VoiceServiceImpl: VoiceService {
     func transcribe(_ audioURL: URL) async throws -> String {
         try Task.checkCancellation()
         
-        state = .processing
-        defer { state = .idle }
+        state = VoiceState.processing
+        defer { state = VoiceState.idle }
         
         do {
-            let text = try await asrProvider.recognize(audioURL)
+            let text = try await asrService.recognize(audioURL)
             return text
         } catch {
             throw VoiceError.recognitionFailed
@@ -192,12 +244,12 @@ actor VoiceServiceImpl: VoiceService {
     func synthesize(_ text: String) async throws -> URL {
         try Task.checkCancellation()
         
-        state = .processing
-        defer { state = .idle }
+        state = VoiceState.processing
+        defer { state = VoiceState.idle }
         
         do {
-            let audioURL = try await ttsProvider.synthesize(text)
-            state = .playing(url: audioURL)
+            let audioURL = try await ttsService.synthesize(text)
+            state = VoiceState.playing(url: audioURL)
             
             // 安排清理
             await audioCleanupTask.scheduleCleanup(for: audioURL, after: 24 * 60 * 60)
@@ -222,7 +274,7 @@ actor VoiceServiceImpl: VoiceService {
     }
     
     private func resetState() {
-        state = .idle
+        state = VoiceState.idle
         recordingDuration = 0
         recordingStartTime = nil
         audioRecorder = nil
@@ -263,7 +315,7 @@ actor VoiceServiceImpl: VoiceService {
 actor AudioCleanupTask {
     private var cleanupTasks: [URL: Task<Void, Never>] = [:]
     
-    func scheduleCleanup(for url: URL, after seconds: TimeInterval) {
+    func scheduleCleanup(for url: URL, after seconds: TimeInterval) async {
         // 取消已有的清理任务
         cleanupTasks[url]?.cancel()
         
@@ -276,7 +328,7 @@ actor AudioCleanupTask {
                 
                 // 删除文件
                 try? FileManager.default.removeItem(at: url)
-                self?.cleanupTasks.removeValue(forKey: url)
+                await self?.removeTask(for: url)
                 
             } catch {
                 // Task cancelled or error
@@ -284,6 +336,10 @@ actor AudioCleanupTask {
         }
         
         cleanupTasks[url] = task
+    }
+    
+    private func removeTask(for url: URL) {
+        cleanupTasks.removeValue(forKey: url)
     }
     
     func cancelCleanup(for url: URL) {
@@ -294,7 +350,7 @@ actor AudioCleanupTask {
 
 // MARK: - Aliyun FunASR (Secure)
 
-actor AliyunFunASR: ASRProvider {
+actor AliyunFunASR {
     private var apiKey: String
     private let apiURL = AppConfiguration.aliyunASRURL
     
@@ -352,5 +408,14 @@ actor AliyunFunASR: ASRProvider {
         } catch {
             throw VoiceError.recognitionFailed
         }
+    }
+}
+
+// MARK: - Edge TTS
+
+actor EdgeTTS {
+    func synthesize(_ text: String) async throws -> URL {
+        // TODO: 实现 Edge TTS
+        throw VoiceError.synthesisFailed
     }
 }

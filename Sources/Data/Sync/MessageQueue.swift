@@ -10,11 +10,11 @@ actor MessageQueue {
     private let maxRetries = 5
     
     private var messageRepository: MessageRepository?
-    private var sendUseCase: MessageSendUseCase?
+    private var sendUseCase: SendMessageUseCase?
     
     func configure(
         messageRepository: MessageRepository,
-        sendUseCase: MessageSendUseCase
+        sendUseCase: SendMessageUseCase
     ) {
         self.messageRepository = messageRepository
         self.sendUseCase = sendUseCase
@@ -44,9 +44,9 @@ actor MessageQueue {
         isProcessing = true
         defer { isProcessing = false }
         
-        let pendingMessages = await messageRepository.fetchPendingMessages()
+        let pendingMessages = (try? await messageRepository.fetchPendingMessages()) ?? []
         
-        Logger.network.info("Processing \(pendingMessages.count) pending messages")
+        print("[Network] Processing \(pendingMessages.count) pending messages")
         
         for message in pendingMessages {
             // 检查是否应该处理（根据重试计划）
@@ -67,9 +67,9 @@ actor MessageQueue {
     
     private func attemptSend(
         _ message: Message,
-        using useCase: MessageSendUseCase
+        using useCase: SendMessageUseCase
     ) async throws {
-        Logger.network.info("Retrying message: \(message.id)")
+        print("[Network] Retrying message: \(message.id)")
         _ = try await useCase.retry(message)
     }
     
@@ -81,8 +81,8 @@ actor MessageQueue {
         
         guard retryCount < maxRetries else {
             // 超过最大重试次数，标记为永久失败
-            Logger.network.error("Message \(message.id) exceeded max retries")
-            try? await messageRepository.updateState(message.id, to: .failed)
+            print("[Network] Message \(message.id) exceeded max retries")
+            try? await messageRepository.updateState(id: message.id, to: .failed)
             return
         }
         
@@ -90,14 +90,14 @@ actor MessageQueue {
         let delay = retryIntervals[min(retryCount, retryIntervals.count - 1)]
         let nextRetry = Date().addingTimeInterval(delay)
         
-        Logger.network.info("Scheduling retry for message \(message.id) in \(delay)s")
+        print("[Network] Scheduling retry for message \(message.id) in \(delay)s")
         
         await updateRetrySchedule(messageId: message.id, count: retryCount + 1, nextRetry: nextRetry)
         
         // 延迟后重试
         Task {
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            await enqueue(message.id)
+            enqueue(message.id)
         }
     }
     
@@ -154,26 +154,25 @@ actor NetworkMonitor {
         
         isOnline = path.status == .satisfied
         
-        switch path.usesInterfaceType {
-        case .wifi:
+        if path.usesInterfaceType(.wifi) {
             connectionType = .wifi
-        case .cellular:
+        } else if path.usesInterfaceType(.cellular) {
             connectionType = .cellular
-        case .wiredEthernet:
+        } else if path.usesInterfaceType(.wiredEthernet) {
             connectionType = .ethernet
-        default:
+        } else {
             connectionType = .unknown
         }
         
-        Logger.network.info("Network status: \(isOnline ? "online" : "offline") (\(connectionType))")
+        print("[Network] Network status: \(isOnline ? "online" : "offline") (\(connectionType))")
         
         if !wasOnline && isOnline {
             // 网络恢复，触发同步
-            Logger.network.info("Network recovered, resuming message queue")
+            print("[Network] Network recovered, resuming message queue")
             await MessageQueue.shared.resumeAfterNetworkRecovery()
         } else if wasOnline && !isOnline {
             // 网络断开
-            Logger.network.info("Network disconnected")
+            print("[Network] Network disconnected")
         }
     }
 }
@@ -212,8 +211,15 @@ struct Event<T> {
 }
 
 extension Event {
-    static let networkStatusChanged = Event<NetworkStatus>(name: "networkStatusChanged")
-    static let agentBecameUnavailable = Event<UUID?>(name: "agentBecameUnavailable")
+    static var networkStatusChanged: Event<NetworkStatus> {
+        Event<NetworkStatus>(name: "networkStatusChanged")
+    }
+    static var agentBecameUnavailable: Event<UUID?> {
+        Event<UUID?>(name: "agentBecameUnavailable")
+    }
+    static var conflictResolved: Event<UUID> {
+        Event<UUID>(name: "conflictResolved")
+    }
 }
 
 enum NetworkStatus {

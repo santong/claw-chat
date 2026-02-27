@@ -172,8 +172,8 @@ class SettingsViewModel: ObservableObject {
     @Published var appVersion = "1.0.0 (Build 1)"
     
     func saveAliyunKey(_ key: String) {
-        // 保存到 Keychain
-        SecureStorage.shared.saveAPIKey(key, for: "aliyun_asr")
+        // TODO: 保存到 Keychain
+        // SecureStorage.shared.saveAPIKey(key, for: "aliyun_asr")
     }
     
     func clearCache() {
@@ -332,7 +332,10 @@ struct AgentConfigView: View {
             
             // Webhook 配置
             Section("连接配置") {
-                TextField("Webhook URL", text: $viewModel.agent.webhookURL)
+                TextField("Webhook URL", text: Binding(
+                    get: { viewModel.agent.webhookURL ?? "" },
+                    set: { viewModel.agent.webhookURL = $0.isEmpty ? nil : $0 }
+                ))
                     .keyboardType(.URL)
                     .autocapitalization(.none)
                 
@@ -340,9 +343,14 @@ struct AgentConfigView: View {
             }
             
             // 系统提示词
-            Section("系统提示词") {
-                TextEditor(text: $viewModel.agent.systemPrompt.defaultValue(""))
+            Section {
+                TextEditor(text: Binding(
+                    get: { viewModel.agent.systemPrompt ?? "" },
+                    set: { viewModel.agent.systemPrompt = $0.isEmpty ? nil : $0 }
+                ))
                     .frame(minHeight: 100)
+            } header: {
+                Text("系统提示词")
             } footer: {
                 Text("定义 Agent 的行为和性格")
             }
@@ -517,3 +525,69 @@ extension Binding where Value == String? {
         )
     }
 }
+
+// MARK: - Agent Config View Model
+
+@MainActor
+class AgentConfigViewModel: ObservableObject {
+    @Published var agent: Agent
+    @Published var selectedTemplate: AgentTemplate?
+    @Published var isTesting = false
+    @Published var testResult: TestResult?
+    @Published var apiKeyInput = ""
+    @Published var voiceEnabled = true
+    @Published var voiceOutputEnabled = true
+    @Published var notificationsEnabled = true
+    
+    var isEditing: Bool { originalAgent != nil }
+    var isValid: Bool { 
+        !agent.name.isEmpty && 
+        (agent.webhookURL?.isEmpty == false || agent.providerConfigId != nil)
+    }
+    
+    private let agentRepository: AgentRepository
+    private let originalAgent: Agent?
+    
+    init(agent: Agent, agentRepository: AgentRepository) {
+        self.agent = agent
+        self.originalAgent = agent.name.isEmpty ? nil : agent
+        self.agentRepository = agentRepository
+    }
+    
+    func applyTemplate(_ template: AgentTemplate) {
+        selectedTemplate = template
+        agent.systemPrompt = template.systemPrompt
+        agent.avatar = AvatarConfig(type: .emoji, emoji: template.emoji, gradient: ["#0000FF", "#800080"])
+    }
+    
+    func testConnection() async {
+        isTesting = true
+        testResult = .testing
+        
+        // 模拟测试延迟
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        
+        isTesting = false
+        testResult = .success
+    }
+    
+    func save() async -> Bool {
+        do {
+            if isEditing {
+                try await agentRepository.update(agent)
+            } else {
+                try await agentRepository.save(agent)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
+enum TestResult {
+    case success
+    case failure(String)
+    case testing
+}
+

@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import UIKit
 
 // MARK: - Modern SwiftUI with Observation
 
@@ -15,7 +14,7 @@ final class ChatViewModel {
     private let messageRepository: MessageRepository
     private let sendMessageUseCase: SendMessageUseCase
     
-    private var hasMoreMessages = true
+    var hasMoreMessages = true
     private var isFetching = false
     private var sendTask: Task<Void, Never>?
     
@@ -43,7 +42,7 @@ final class ChatViewModel {
             defer { isFetching = false }
             
             do {
-                let fetchedMessages = try messageRepository.fetchMessages(
+                let fetchedMessages = try await messageRepository.fetchMessages(
                     conversationId: conversation.id,
                     limit: 50
                 )
@@ -68,7 +67,7 @@ final class ChatViewModel {
             defer { isFetching = false }
             
             do {
-                let moreMessages = try messageRepository.fetchMessages(
+                let moreMessages = try await messageRepository.fetchMessages(
                     conversationId: conversation.id,
                     before: oldestMessage.timestamp,
                     limit: 50
@@ -150,7 +149,7 @@ final class ChatViewModel {
     func deleteMessage(_ message: Message) {
         Task {
             do {
-                try messageRepository.delete(message.id)
+                try await messageRepository.delete(message.id)
                 await MainActor.run {
                     messages.removeAll { $0.id == message.id }
                 }
