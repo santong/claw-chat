@@ -1,117 +1,116 @@
 import Foundation
-import SwiftData
 
-// MARK: - AI Provider Type
+// MARK: - Message
 
-/// AI Provider 类型（Domain 层定义）
-enum AIProviderType: String, Codable, Sendable, CaseIterable {
-    case kimi
-    case openAI
-    case claude
-    case azureOpenAI
-    case openClaw
-    case customWebhook
-    case localLLM
-    
-    var displayName: String {
-        switch self {
-        case .kimi: return "Kimi (Moonshot)"
-        case .openAI: return "OpenAI"
-        case .claude: return "Claude (Anthropic)"
-        case .azureOpenAI: return "Azure OpenAI"
-        case .openClaw: return "OpenClaw / Kimi Claw"
-        case .customWebhook: return "Custom Webhook"
-        case .localLLM: return "Local LLM"
-        }
-    }
-    
-    var defaultBaseURL: String {
-        switch self {
-        case .kimi:
-            return "https://api.moonshot.cn/v1"
-        case .openAI:
-            return "https://api.openai.com/v1"
-        case .claude:
-            return "https://api.anthropic.com/v1"
-        case .azureOpenAI:
-            return ""
-        case .openClaw:
-            return "ws://localhost:18789"  // OpenClaw 默认 WebSocket 端口
-        case .customWebhook:
-            return ""
-        case .localLLM:
-            return "http://localhost:11434/v1"
-        }
-    }
-}
-
-// MARK: - Domain Entities
-
-struct Message: Identifiable, Codable, Sendable {
+/// 消息实体
+struct Message: Identifiable, Codable, Sendable, Hashable {
     let id: UUID
-    let clientId: UUID
     let conversationId: UUID
-    let agentId: UUID?
+    let senderId: UUID                   // Agent.id 或用户ID
     let senderType: SenderType
-    let content: MessageContent
+    var content: MessageContent
     let timestamp: Date
-    let version: VersionVector
     var state: MessageState
-    var serverId: String?
-    let replyTo: UUID?
-    let mentions: [UUID]
+    
+    // OpenClaw 特有
+    var serverMessageId: String?         // OpenClaw 返回的消息ID
+    var replyTo: UUID?                   // 回复哪条消息
+    var mentions: [UUID]                 // @了哪些 Agent
+    var sourceInstanceId: UUID?          // 从哪个实例发来的
     
     init(
         id: UUID = UUID(),
-        clientId: UUID = UUID(),
         conversationId: UUID,
-        agentId: UUID? = nil,
+        senderId: UUID,
         senderType: SenderType,
         content: MessageContent,
         timestamp: Date = Date(),
-        version: VersionVector,
         state: MessageState = .pending,
-        serverId: String? = nil,
+        serverMessageId: String? = nil,
         replyTo: UUID? = nil,
-        mentions: [UUID] = []
+        mentions: [UUID] = [],
+        sourceInstanceId: UUID? = nil
     ) {
         self.id = id
-        self.clientId = clientId
         self.conversationId = conversationId
-        self.agentId = agentId
+        self.senderId = senderId
         self.senderType = senderType
         self.content = content
         self.timestamp = timestamp
-        self.version = version
         self.state = state
-        self.serverId = serverId
+        self.serverMessageId = serverMessageId
         self.replyTo = replyTo
         self.mentions = mentions
+        self.sourceInstanceId = sourceInstanceId
     }
 }
 
-enum SenderType: String, Codable, Sendable {
+// MARK: - Sender Type
+
+enum SenderType: String, Codable, Sendable, CaseIterable {
     case user
     case agent
     case system
+    
+    var displayName: String {
+        switch self {
+        case .user: return "用户"
+        case .agent: return "Agent"
+        case .system: return "系统"
+        }
+    }
 }
 
-enum MessageState: String, Codable, Sendable {
+// MARK: - Message State
+
+enum MessageState: String, Codable, Sendable, CaseIterable {
     case pending
     case sending
     case delivered
     case failed
     case retrying
+    
+    var displayText: String {
+        switch self {
+        case .pending: return "待发送"
+        case .sending: return "发送中"
+        case .delivered: return "已送达"
+        case .failed: return "失败"
+        case .retrying: return "重试中"
+        }
+    }
 }
 
-enum MessageContent: Codable, Sendable {
+// MARK: - Message Content
+
+enum MessageContent: Codable, Sendable, Hashable {
     case text(String)
     case markdown(String)
+    case skillInvocation(SkillInvocation)  // 技能调用
+    case skillResult(SkillResult)          // 技能执行结果
     case image([ImageAttachment])
-    case video(VideoAttachment)
-    case file(FileAttachment)
     case voice(VoiceAttachment)
-    case link(LinkPreview)
+    case file(FileAttachment)
+    
+    /// 转换为纯文本（用于显示或发送）
+    func toText() -> String {
+        switch self {
+        case .text(let text):
+            return text
+        case .markdown(let md):
+            return md
+        case .skillInvocation(let invocation):
+            return "/\(invocation.skillName) \(invocation.parameters.values.joined(separator: " "))"
+        case .skillResult(let result):
+            return result.output
+        case .image:
+            return "[图片]"
+        case .voice:
+            return "[语音]"
+        case .file:
+            return "[文件]"
+        }
+    }
     
     var isText: Bool {
         if case .text = self { return true }
@@ -120,323 +119,144 @@ enum MessageContent: Codable, Sendable {
     }
 }
 
-struct VersionVector: Codable, Sendable, Comparable {
-    let deviceId: String
-    let timestamp: TimeInterval
-    let sequence: Int
+// MARK: - Skill Invocation
+
+struct SkillInvocation: Codable, Sendable, Hashable {
+    let skillName: String
+    let parameters: [String: String]
+    let requiresApproval: Bool
     
-    static func < (lhs: VersionVector, rhs: VersionVector) -> Bool {
-        if lhs.timestamp == rhs.timestamp {
-            return lhs.sequence < rhs.sequence
-        }
-        return lhs.timestamp < rhs.timestamp
+    init(
+        skillName: String,
+        parameters: [String: String],
+        requiresApproval: Bool = false
+    ) {
+        self.skillName = skillName
+        self.parameters = parameters
+        self.requiresApproval = requiresApproval
     }
+}
+
+// MARK: - Skill Result
+
+struct SkillResult: Codable, Sendable, Hashable {
+    let success: Bool
+    let output: String
+    let error: String?
+    let artifacts: [Artifact]?
     
-    static func == (lhs: VersionVector, rhs: VersionVector) -> Bool {
-        lhs.timestamp == rhs.timestamp && lhs.sequence == rhs.sequence
+    init(
+        success: Bool,
+        output: String,
+        error: String? = nil,
+        artifacts: [Artifact]? = nil
+    ) {
+        self.success = success
+        self.output = output
+        self.error = error
+        self.artifacts = artifacts
     }
+}
+
+// MARK: - Artifact
+
+struct Artifact: Codable, Sendable, Hashable {
+    let type: ArtifactType
+    let name: String
+    let url: String?
+    let data: Data?
+    
+    init(
+        type: ArtifactType,
+        name: String,
+        url: String? = nil,
+        data: Data? = nil
+    ) {
+        self.type = type
+        self.name = name
+        self.url = url
+        self.data = data
+    }
+}
+
+enum ArtifactType: String, Codable, Sendable {
+    case file
+    case image
+    case link
+    case json
+    case text
 }
 
 // MARK: - Attachments
 
-struct ImageAttachment: Codable, Sendable {
+struct ImageAttachment: Codable, Sendable, Hashable {
     let id: UUID
-    let url: URL
-    let thumbnailURL: URL?
-    let width: Int
-    let height: Int
-    let fileSize: Int
-}
-
-struct VideoAttachment: Codable, Sendable {
-    let id: UUID
-    let url: URL
-    let thumbnailURL: URL?
-    let duration: TimeInterval
-    let width: Int
-    let height: Int
-    let fileSize: Int
-}
-
-struct FileAttachment: Codable, Sendable {
-    let id: UUID
-    let name: String
-    let url: URL
-    let mimeType: String
-    let fileSize: Int
-}
-
-struct VoiceAttachment: Codable, Sendable {
-    let id: UUID
-    let audioURL: URL
-    let transcribedText: String?
-    let duration: TimeInterval
-}
-
-struct LinkPreview: Codable, Sendable {
-    let url: URL
-    let title: String
-    let description: String?
-    let imageURL: URL?
-    let faviconURL: URL?
-}
-
-// MARK: - Conversation
-
-struct Conversation: Identifiable, Codable, Sendable, Hashable {
-    let id: UUID
-    let type: ConversationType
-    var title: String
-    let agentIds: [UUID]
-    var lastMessageId: UUID?
-    var unreadCount: Int
-    var isPinned: Bool
-    let createdAt: Date
-    var updatedAt: Date
-    var syncToken: String?
+    let url: URL?
+    let localPath: String?
+    let width: Int?
+    let height: Int?
+    let fileSize: Int?
     
     init(
         id: UUID = UUID(),
-        type: ConversationType,
-        title: String,
-        agentIds: [UUID],
-        lastMessageId: UUID? = nil,
-        unreadCount: Int = 0,
-        isPinned: Bool = false,
-        createdAt: Date = Date(),
-        updatedAt: Date = Date(),
-        syncToken: String? = nil
+        url: URL? = nil,
+        localPath: String? = nil,
+        width: Int? = nil,
+        height: Int? = nil,
+        fileSize: Int? = nil
     ) {
         self.id = id
-        self.type = type
-        self.title = title
-        self.agentIds = agentIds
-        self.lastMessageId = lastMessageId
-        self.unreadCount = unreadCount
-        self.isPinned = isPinned
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
-        self.syncToken = syncToken
+        self.url = url
+        self.localPath = localPath
+        self.width = width
+        self.height = height
+        self.fileSize = fileSize
     }
 }
 
-enum ConversationType: String, Codable, Sendable {
-    case single
-    case group
+struct VoiceAttachment: Codable, Sendable, Hashable {
+    let id: UUID
+    let url: URL?
+    let localPath: String?
+    let duration: TimeInterval?
+    let transcribedText: String?
+    
+    init(
+        id: UUID = UUID(),
+        url: URL? = nil,
+        localPath: String? = nil,
+        duration: TimeInterval? = nil,
+        transcribedText: String? = nil
+    ) {
+        self.id = id
+        self.url = url
+        self.localPath = localPath
+        self.duration = duration
+        self.transcribedText = transcribedText
+    }
 }
 
-// MARK: - Agent
-
-/// AI Agent 配置
-/// 支持多种 AI Provider（Kimi、OpenAI、Claude、自定义 Webhook 等）
-struct Agent: Identifiable, Codable, Sendable, Hashable {
+struct FileAttachment: Codable, Sendable, Hashable {
     let id: UUID
-    var name: String
-    var avatar: AvatarConfig
-    
-    // MARK: - AI Provider 配置（新架构）
-    
-    /// AI Provider 类型
-    var providerType: AIProviderType
-    
-    /// Provider 配置 ID（引用 AIProviderConfiguration）
-    var providerConfigId: UUID?
-    
-    /// 使用的模型 ID
-    var model: String
-    
-    /// 系统提示词
-    var systemPrompt: String?
-    
-    /// 温度参数（创造性 vs 确定性）
-    var temperature: Double
-    
-    /// 最大 Token 数
-    var maxTokens: Int?
-    
-    // MARK: - 兼容旧配置（Deprecated）
-    
-    /// 兼容旧版 Webhook URL
-    var webhookURL: String?
-    
-    /// 兼容旧版 API Key 引用
-    var apiKeyReference: String?
-    
-    // MARK: - 状态
-    
-    var capabilities: [Capability]
-    var isOnline: Bool
-    var lastSeen: Date?
-    var healthStatus: HealthStatus
+    let name: String
+    let url: URL?
+    let localPath: String?
+    let mimeType: String?
+    let fileSize: Int?
     
     init(
         id: UUID = UUID(),
         name: String,
-        avatar: AvatarConfig,
-        providerType: AIProviderType = .kimi,
-        providerConfigId: UUID? = nil,
-        model: String = "moonshot-v1-8k",
-        systemPrompt: String? = nil,
-        temperature: Double = 0.7,
-        maxTokens: Int? = nil,
-        webhookURL: String? = nil,
-        apiKeyReference: String? = nil,
-        capabilities: [Capability] = [.text],
-        isOnline: Bool = false,
-        lastSeen: Date? = nil,
-        healthStatus: HealthStatus = .unknown
+        url: URL? = nil,
+        localPath: String? = nil,
+        mimeType: String? = nil,
+        fileSize: Int? = nil
     ) {
         self.id = id
         self.name = name
-        self.avatar = avatar
-        self.providerType = providerType
-        self.providerConfigId = providerConfigId
-        self.model = model
-        self.systemPrompt = systemPrompt
-        self.temperature = temperature
-        self.maxTokens = maxTokens
-        self.webhookURL = webhookURL
-        self.apiKeyReference = apiKeyReference
-        self.capabilities = capabilities
-        self.isOnline = isOnline
-        self.lastSeen = lastSeen
-        self.healthStatus = healthStatus
+        self.url = url
+        self.localPath = localPath
+        self.mimeType = mimeType
+        self.fileSize = fileSize
     }
-    
-    // MARK: - 便捷构造器
-    
-    /// 创建 Kimi Agent
-    static func kimi(
-        name: String,
-        model: String = "moonshot-v1-8k",
-        systemPrompt: String? = nil
-    ) -> Agent {
-        Agent(
-            name: name,
-            avatar: AvatarConfig.default,
-            providerType: .kimi,
-            model: model,
-            systemPrompt: systemPrompt
-        )
-    }
-    
-    /// 创建 OpenAI Agent
-    static func openAI(
-        name: String,
-        model: String = "gpt-4",
-        systemPrompt: String? = nil
-    ) -> Agent {
-        Agent(
-            name: name,
-            avatar: AvatarConfig.default,
-            providerType: .openAI,
-            model: model,
-            systemPrompt: systemPrompt
-        )
-    }
-    
-    /// 创建 Claude Agent
-    static func claude(
-        name: String,
-        model: String = "claude-3-sonnet-20240229",
-        systemPrompt: String? = nil
-    ) -> Agent {
-        Agent(
-            name: name,
-            avatar: AvatarConfig.default,
-            providerType: .claude,
-            model: model,
-            systemPrompt: systemPrompt
-        )
-    }
-    
-    /// 创建自定义 Webhook Agent（兼容旧版）
-    static func customWebhook(
-        name: String,
-        webhookURL: String,
-        apiKeyReference: String? = nil
-    ) -> Agent {
-        Agent(
-            name: name,
-            avatar: AvatarConfig.default,
-            providerType: .customWebhook,
-            webhookURL: webhookURL,
-            apiKeyReference: apiKeyReference
-        )
-    }
-}
-
-struct AvatarConfig: Codable, Sendable, Hashable {
-    var type: AvatarType
-    var emoji: String
-    var gradient: [String]
-    
-    static let `default` = AvatarConfig(
-        type: .emoji,
-        emoji: "🤖",
-        gradient: ["#667eea", "#764ba2"]
-    )
-}
-
-enum AvatarType: String, Codable, Sendable {
-    case emoji
-    case image
-}
-
-enum Capability: String, Codable, Sendable, CaseIterable {
-    case text
-    case voice
-    case image
-    case code
-    case markdown
-    case file
-}
-
-enum HealthStatus: String, Codable, Sendable {
-    case healthy
-    case degraded
-    case unavailable
-    case unknown
-}
-
-// MARK: - User Settings
-
-struct UserSettings: Codable, Sendable {
-    var userId: String
-    var voiceEnabled: Bool
-    var voiceOutputEnabled: Bool
-    var asrProvider: ASRProvider
-    var ttsProvider: TTSProvider
-    var asrApiKeyReference: String?
-    var proxyURL: String?
-    var theme: Theme
-    var notificationsEnabled: Bool
-    
-    static let `default` = UserSettings(
-        userId: UUID().uuidString,
-        voiceEnabled: true,
-        voiceOutputEnabled: true,
-        asrProvider: .aliyunFunASR,
-        ttsProvider: .edgeTTS,
-        asrApiKeyReference: nil,
-        proxyURL: nil,
-        theme: .system,
-        notificationsEnabled: true
-    )
-}
-
-enum ASRProvider: String, Codable, Sendable {
-    case aliyunFunASR
-    case whisper
-}
-
-enum TTSProvider: String, Codable, Sendable {
-    case edgeTTS
-    case aliyun
-}
-
-enum Theme: String, Codable, Sendable {
-    case system
-    case light
-    case dark
 }

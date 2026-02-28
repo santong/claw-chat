@@ -1,125 +1,67 @@
 import Foundation
 import SwiftData
 
-// MARK: - SwiftData Models (Proper Usage)
+// MARK: - OpenClaw Instance Model
 
 @Model
-final class MessageModel {
+final class OpenClawInstanceModel {
     @Attribute(.unique) var id: UUID
-    var clientId: UUID
-    var conversationId: UUID
-    var agentId: UUID?
-    var senderType: SenderTypeRaw
-    var contentType: ContentTypeRaw
-    var textContent: String?
-    var markdownContent: String?
-    var timestamp: Date
-    var deviceId: String
-    var versionTimestamp: TimeInterval
-    var versionSequence: Int
-    var stateRaw: String
-    var serverId: String?
-    var replyToId: UUID?
-    var mentionIds: [UUID]
-    var isDeleted: Bool
-    
-    init(from message: Message) {
-        self.id = message.id
-        self.clientId = message.clientId
-        self.conversationId = message.conversationId
-        self.agentId = message.agentId
-        self.senderType = SenderTypeRaw(message.senderType)
-        self.contentType = ContentTypeRaw(message.content)
-        (self.textContent, self.markdownContent) = Self.extractContent(message.content)
-        self.timestamp = message.timestamp
-        self.deviceId = message.version.deviceId
-        self.versionTimestamp = message.version.timestamp
-        self.versionSequence = message.version.sequence
-        self.stateRaw = message.state.rawValue
-        self.serverId = message.serverId
-        self.replyToId = message.replyTo
-        self.mentionIds = message.mentions
-        self.isDeleted = false
-    }
-    
-    func toMessage() -> Message {
-        Message(
-            id: id,
-            clientId: clientId,
-            conversationId: conversationId,
-            agentId: agentId,
-            senderType: senderType.toSenderType(),
-            content: restoreContent(),
-            timestamp: timestamp,
-            version: VersionVector(
-                deviceId: deviceId,
-                timestamp: versionTimestamp,
-                sequence: versionSequence
-            ),
-            state: MessageState(rawValue: stateRaw) ?? .pending,
-            serverId: serverId,
-            replyTo: replyToId,
-            mentions: mentionIds
-        )
-    }
-    
-    private static func extractContent(_ content: MessageContent) -> (String?, String?) {
-        switch content {
-        case .text(let text): return (text, nil)
-        case .markdown(let md): return (nil, md)
-        default: return (nil, nil)
-        }
-    }
-    
-    private func restoreContent() -> MessageContent {
-        if let md = markdownContent {
-            return .markdown(md)
-        }
-        return .text(textContent ?? "")
-    }
-}
-
-@Model
-final class ConversationModel {
-    @Attribute(.unique) var id: UUID
-    var typeRaw: String
-    var title: String
-    var agentIds: [UUID]
-    var lastMessageId: UUID?
-    var unreadCount: Int
-    var isPinned: Bool
+    var name: String
+    var baseURL: String
+    var authToken: String?           // 加密存储
+    var deviceToken: String?         // 加密存储
+    var isEnabled: Bool
+    var capabilities: [String]
     var createdAt: Date
     var updatedAt: Date
-    var syncToken: String?
     
-    init(from conversation: Conversation) {
-        self.id = conversation.id
-        self.typeRaw = conversation.type.rawValue
-        self.title = conversation.title
-        self.agentIds = conversation.agentIds
-        self.lastMessageId = conversation.lastMessageId
-        self.unreadCount = conversation.unreadCount
-        self.isPinned = conversation.isPinned
-        self.createdAt = conversation.createdAt
-        self.updatedAt = conversation.updatedAt
-        self.syncToken = conversation.syncToken
+    init(from instance: OpenClawInstance) {
+        self.id = instance.id
+        self.name = instance.name
+        self.baseURL = instance.baseURL
+        self.authToken = instance.authToken
+        self.deviceToken = instance.deviceCredential?.deviceToken
+        self.isEnabled = instance.isEnabled
+        self.capabilities = instance.capabilities.map { $0.rawValue }
+        self.createdAt = instance.createdAt
+        self.updatedAt = instance.updatedAt
     }
     
-    func toConversation() -> Conversation {
-        Conversation(
+    func toOpenClawInstance() -> OpenClawInstance {
+        let credential: DeviceCredential? = deviceToken.map {
+            DeviceCredential(
+                deviceToken: $0,
+                role: .operator_,
+                scopes: [.read, .write],
+                issuedAt: createdAt
+            )
+        }
+        
+        return OpenClawInstance(
             id: id,
-            type: ConversationType(rawValue: typeRaw) ?? .single,
-            title: title,
-            agentIds: agentIds,
-            lastMessageId: lastMessageId,
-            unreadCount: unreadCount,
-            isPinned: isPinned,
+            name: name,
+            baseURL: baseURL,
+            authToken: authToken,
+            deviceCredential: credential,
+            isEnabled: isEnabled,
+            capabilities: capabilities.compactMap { GatewayCapability(rawValue: $0) },
             createdAt: createdAt,
-            updatedAt: updatedAt,
-            syncToken: syncToken
+            updatedAt: updatedAt
         )
     }
+    
+    func update(from instance: OpenClawInstance) {
+        self.name = instance.name
+        self.baseURL = instance.baseURL
+        self.authToken = instance.authToken
+        self.deviceToken = instance.deviceCredential?.deviceToken
+        self.isEnabled = instance.isEnabled
+        self.capabilities = instance.capabilities.map { $0.rawValue }
+        self.updatedAt = Date()
+    }
 }
+
+// MARK: - Agent Model
 
 @Model
 final class AgentModel {
@@ -127,41 +69,31 @@ final class AgentModel {
     var name: String
     var avatarEmoji: String
     var avatarGradient: [String]
-    
-    // AI Provider 配置（新架构）
-    var providerTypeRaw: String
-    var providerConfigId: UUID?
+    var instanceId: UUID             // 所属 OpenClaw 实例
     var model: String
     var systemPrompt: String?
-    var temperature: Double
-    var maxTokens: Int?
-    
-    // 兼容旧配置
-    var webhookURL: String?
-    var apiKeyReference: String?
-    
-    var capabilities: [String]
     var isOnline: Bool
+    var capabilities: [String]
     var lastSeen: Date?
-    var healthStatusRaw: String
+    var createdAt: Date
+    var updatedAt: Date
+    
+    @Relationship(inverse: \ConversationModel.agents)
+    var conversations: [ConversationModel]?
     
     init(from agent: Agent) {
         self.id = agent.id
         self.name = agent.name
         self.avatarEmoji = agent.avatar.emoji
         self.avatarGradient = agent.avatar.gradient
-        self.providerTypeRaw = agent.providerType.rawValue
-        self.providerConfigId = agent.providerConfigId
+        self.instanceId = agent.instanceId
         self.model = agent.model
         self.systemPrompt = agent.systemPrompt
-        self.temperature = agent.temperature
-        self.maxTokens = agent.maxTokens
-        self.webhookURL = agent.webhookURL
-        self.apiKeyReference = agent.apiKeyReference
-        self.capabilities = agent.capabilities.map { $0.rawValue }
         self.isOnline = agent.isOnline
+        self.capabilities = agent.capabilities.map { $0.rawValue }
         self.lastSeen = agent.lastSeen
-        self.healthStatusRaw = agent.healthStatus.rawValue
+        self.createdAt = agent.createdAt
+        self.updatedAt = agent.updatedAt
     }
     
     func toAgent() -> Agent {
@@ -173,48 +105,169 @@ final class AgentModel {
                 emoji: avatarEmoji,
                 gradient: avatarGradient
             ),
-            providerType: AIProviderType(rawValue: providerTypeRaw) ?? .kimi,
-            providerConfigId: providerConfigId,
+            instanceId: instanceId,
             model: model,
             systemPrompt: systemPrompt,
-            temperature: temperature,
-            maxTokens: maxTokens,
-            webhookURL: webhookURL,
-            apiKeyReference: apiKeyReference,
-            capabilities: capabilities.compactMap { Capability(rawValue: $0) },
+            skills: [],  // Skills 需要单独加载
             isOnline: isOnline,
             lastSeen: lastSeen,
-            healthStatus: HealthStatus(rawValue: healthStatusRaw) ?? .unknown
+            capabilities: capabilities.compactMap { Capability(rawValue: $0) },
+            createdAt: createdAt,
+            updatedAt: updatedAt
         )
     }
+    
+    func update(from agent: Agent) {
+        self.name = agent.name
+        self.avatarEmoji = agent.avatar.emoji
+        self.avatarGradient = agent.avatar.gradient
+        self.instanceId = agent.instanceId
+        self.model = agent.model
+        self.systemPrompt = agent.systemPrompt
+        self.isOnline = agent.isOnline
+        self.capabilities = agent.capabilities.map { $0.rawValue }
+        self.lastSeen = agent.lastSeen
+        self.updatedAt = Date()
+    }
 }
 
-// MARK: - Raw Enums for SwiftData
+// MARK: - Conversation Model
 
-enum SenderTypeRaw: String, Codable {
-    case user, agent, system
+@Model
+final class ConversationModel {
+    @Attribute(.unique) var id: UUID
+    var typeRaw: String              // "single" | "group"
+    var title: String
+    var unreadCount: Int
+    var collaborationStrategy: String
+    var createdAt: Date
+    var updatedAt: Date
+    var lastMessageId: UUID?
     
-    init(_ type: SenderType) {
-        self = SenderTypeRaw(rawValue: type.rawValue) ?? .user
+    @Relationship(inverse: \MessageModel.conversation)
+    var messages: [MessageModel]?
+    
+    @Relationship
+    var agents: [AgentModel]?
+    
+    init(from conversation: Conversation) {
+        self.id = conversation.id
+        self.typeRaw = conversation.type.rawValue
+        self.title = conversation.title
+        self.unreadCount = conversation.unreadCount
+        self.collaborationStrategy = conversation.collaborationStrategy.rawValue
+        self.createdAt = conversation.createdAt
+        self.updatedAt = conversation.updatedAt
+        self.lastMessageId = conversation.lastMessageId
     }
     
-    func toSenderType() -> SenderType {
-        SenderType(rawValue: rawValue) ?? .user
+    func toConversation(agentIds: [UUID], instanceIds: [UUID]) -> Conversation {
+        Conversation(
+            id: id,
+            type: ConversationType(rawValue: typeRaw) ?? .single,
+            title: title,
+            agentIds: agentIds,
+            instanceIds: instanceIds,
+            lastMessageId: lastMessageId,
+            unreadCount: unreadCount,
+            createdAt: createdAt,
+            updatedAt: updatedAt,
+            collaborationStrategy: CollaborationStrategyType(rawValue: collaborationStrategy) ?? .broadcast
+        )
+    }
+    
+    func update(from conversation: Conversation) {
+        self.typeRaw = conversation.type.rawValue
+        self.title = conversation.title
+        self.unreadCount = conversation.unreadCount
+        self.collaborationStrategy = conversation.collaborationStrategy.rawValue
+        self.updatedAt = Date()
+        self.lastMessageId = conversation.lastMessageId
     }
 }
 
-enum ContentTypeRaw: String, Codable {
-    case text, markdown, image, video, file, voice, link
+// MARK: - Message Model
+
+@Model
+final class MessageModel {
+    @Attribute(.unique) var id: UUID
+    var conversationId: UUID
+    var senderId: UUID
+    var senderTypeRaw: String
+    var contentTypeRaw: String
+    var textContent: String?
+    var timestamp: Date
+    var stateRaw: String
+    var serverMessageId: String?
+    var replyToId: UUID?
+    var mentionIds: [UUID]
+    var sourceInstanceId: UUID?
     
-    init(_ content: MessageContent) {
+    @Relationship
+    var conversation: ConversationModel?
+    
+    init(from message: Message) {
+        self.id = message.id
+        self.conversationId = message.conversationId
+        self.senderId = message.senderId
+        self.senderTypeRaw = message.senderType.rawValue
+        self.contentTypeRaw = Self.extractContentType(message.content)
+        self.textContent = message.content.toText()
+        self.timestamp = message.timestamp
+        self.stateRaw = message.state.rawValue
+        self.serverMessageId = message.serverMessageId
+        self.replyToId = message.replyTo
+        self.mentionIds = message.mentions
+        self.sourceInstanceId = message.sourceInstanceId
+    }
+    
+    func toMessage() -> Message {
+        Message(
+            id: id,
+            conversationId: conversationId,
+            senderId: senderId,
+            senderType: SenderType(rawValue: senderTypeRaw) ?? .user,
+            content: restoreContent(),
+            timestamp: timestamp,
+            state: MessageState(rawValue: stateRaw) ?? .pending,
+            serverMessageId: serverMessageId,
+            replyTo: replyToId,
+            mentions: mentionIds,
+            sourceInstanceId: sourceInstanceId
+        )
+    }
+    
+    func update(from message: Message) {
+        self.senderTypeRaw = message.senderType.rawValue
+        self.contentTypeRaw = Self.extractContentType(message.content)
+        self.textContent = message.content.toText()
+        self.stateRaw = message.state.rawValue
+        self.serverMessageId = message.serverMessageId
+        self.replyToId = message.replyTo
+        self.mentionIds = message.mentions
+        self.sourceInstanceId = message.sourceInstanceId
+    }
+    
+    private static func extractContentType(_ content: MessageContent) -> String {
         switch content {
-        case .text: self = .text
-        case .markdown: self = .markdown
-        case .image: self = .image
-        case .video: self = .video
-        case .file: self = .file
-        case .voice: self = .voice
-        case .link: self = .link
+        case .text: return "text"
+        case .markdown: return "markdown"
+        case .skillInvocation: return "skill_invocation"
+        case .skillResult: return "skill_result"
+        case .image: return "image"
+        case .voice: return "voice"
+        case .file: return "file"
+        }
+    }
+    
+    private func restoreContent() -> MessageContent {
+        switch contentTypeRaw {
+        case "markdown":
+            return .markdown(textContent ?? "")
+        case "skill_invocation", "skill_result":
+            return .text(textContent ?? "")
+        default:
+            return .text(textContent ?? "")
         }
     }
 }

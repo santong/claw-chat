@@ -1,286 +1,354 @@
 import Foundation
 import SwiftData
 
-// MARK: - Modern Repository (No Actor)
+// MARK: - OpenClaw Instance Repository
 
-@MainActor
-final class MessageRepository {
+actor SwiftDataOpenClawInstanceRepository: OpenClawInstanceRepository {
     private let context: ModelContext
     
+    /// 注意：ModelContext 不是 Sendable，这在 Swift 6 中会有警告
+    /// 但在实际使用中，Repository 和 ModelContext 都在主线程使用
     init(context: ModelContext) {
         self.context = context
     }
     
-    func save(_ message: Message) throws {
-        let model = MessageModel(from: message)
-        context.insert(model)
-        try context.save()
-    }
-    
-    func update(_ message: Message) throws {
-        let descriptor = FetchDescriptor<MessageModel>(
-            predicate: #Predicate { $0.id == message.id }
+    func save(_ instance: OpenClawInstance) async throws {
+        let descriptor = FetchDescriptor<OpenClawInstanceModel>(
+            predicate: #Predicate { $0.id == instance.id }
         )
         
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
+        if let existing = try context.fetch(descriptor).first {
+            existing.update(from: instance)
+        } else {
+            let model = OpenClawInstanceModel(from: instance)
+            context.insert(model)
         }
-        
-        // Update fields
-        model.stateRaw = message.state.rawValue
-        model.serverId = message.serverId
         
         try context.save()
     }
     
-    func updateState(id: UUID, to state: MessageState) throws {
-        let descriptor = FetchDescriptor<MessageModel>(
+    func delete(_ id: UUID) async throws {
+        let descriptor = FetchDescriptor<OpenClawInstanceModel>(
             predicate: #Predicate { $0.id == id }
         )
         
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
+        if let model = try context.fetch(descriptor).first {
+            context.delete(model)
+            try context.save()
         }
-        
-        model.stateRaw = state.rawValue
-        try context.save()
     }
     
-    func fetch(byId id: UUID) throws -> Message? {
-        let descriptor = FetchDescriptor<MessageModel>(
-            predicate: #Predicate { $0.id == id && !$0.isDeleted }
-        )
-        
-        return try context.fetch(descriptor).first?.toMessage()
-    }
-    
-    func fetch(byClientId clientId: UUID) throws -> Message? {
-        let descriptor = FetchDescriptor<MessageModel>(
-            predicate: #Predicate { $0.clientId == clientId && !$0.isDeleted }
-        )
-        
-        return try context.fetch(descriptor).first?.toMessage()
-    }
-    
-    func fetchMessages(
-        conversationId: UUID,
-        before: Date? = nil,
-        limit: Int = 50
-    ) throws -> [Message] {
-        var descriptor = FetchDescriptor<MessageModel>(
-            predicate: #Predicate {
-                $0.conversationId == conversationId && !$0.isDeleted
-            },
-            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]
-        )
-        
-        if let before = before {
-            descriptor.predicate = #Predicate {
-                $0.conversationId == conversationId &&
-                $0.timestamp < before &&
-                !$0.isDeleted
-            }
-        }
-        
-        descriptor.fetchLimit = limit
-        
-        return try context.fetch(descriptor).map { $0.toMessage() }
-    }
-    
-    func fetchPendingMessages() throws -> [Message] {
-        let pendingRaw = MessageState.pending.rawValue
-        let retryingRaw = MessageState.retrying.rawValue
-        let descriptor = FetchDescriptor<MessageModel>(
-            predicate: #Predicate {
-                ($0.stateRaw == pendingRaw ||
-                 $0.stateRaw == retryingRaw) &&
-                !$0.isDeleted
-            }
-        )
-        
-        let results = try context.fetch(descriptor)
-        return results.sorted { $0.timestamp < $1.timestamp }.map { $0.toMessage() }
-    }
-    
-    func delete(_ id: UUID) throws {
-        let descriptor = FetchDescriptor<MessageModel>(
+    func fetch(byId id: UUID) async -> OpenClawInstance? {
+        let descriptor = FetchDescriptor<OpenClawInstanceModel>(
             predicate: #Predicate { $0.id == id }
         )
         
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
+        guard let model = try? context.fetch(descriptor).first else {
+            return nil
         }
         
-        model.isDeleted = true
-        try context.save()
+        return model.toOpenClawInstance()
+    }
+    
+    func fetchAll() async throws -> [OpenClawInstance] {
+        let descriptor = FetchDescriptor<OpenClawInstanceModel>(
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        
+        let models = try context.fetch(descriptor)
+        return models.map { $0.toOpenClawInstance() }
     }
 }
 
-@MainActor
-final class ConversationRepository {
-    private let context: ModelContext
-    
-    init(context: ModelContext) {
-        self.context = context
-    }
-    
-    func save(_ conversation: Conversation) throws {
-        let model = ConversationModel(from: conversation)
-        context.insert(model)
-        try context.save()
-    }
-    
-    func update(_ conversation: Conversation) throws {
-        let descriptor = FetchDescriptor<ConversationModel>(
-            predicate: #Predicate { $0.id == conversation.id }
-        )
-        
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
-        }
-        
-        model.title = conversation.title
-        model.lastMessageId = conversation.lastMessageId
-        model.unreadCount = conversation.unreadCount
-        model.isPinned = conversation.isPinned
-        model.updatedAt = conversation.updatedAt
-        
-        try context.save()
-    }
-    
-    func fetch(byId id: UUID) throws -> Conversation? {
-        let descriptor = FetchDescriptor<ConversationModel>(
-            predicate: #Predicate { $0.id == id }
-        )
-        
-        return try context.fetch(descriptor).first?.toConversation()
-    }
-    
-    func fetchAll() throws -> [Conversation] {
-        let descriptor = FetchDescriptor<ConversationModel>()
-        let results = try context.fetch(descriptor)
-        // Manual sort: pinned first, then by updatedAt descending
-        return results.sorted {
-            if $0.isPinned != $1.isPinned {
-                return $0.isPinned && !$1.isPinned
-            }
-            return $0.updatedAt > $1.updatedAt
-        }.map { $0.toConversation() }
-    }
-    
-    func updateSyncToken(_ id: UUID, token: String?) throws {
-        let descriptor = FetchDescriptor<ConversationModel>(
-            predicate: #Predicate { $0.id == id }
-        )
-        
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
-        }
-        
-        model.syncToken = token
-        try context.save()
-    }
-    
-    func delete(_ id: UUID) throws {
-        let descriptor = FetchDescriptor<ConversationModel>(
-            predicate: #Predicate { $0.id == id }
-        )
-        
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
-        }
-        
-        context.delete(model)
-        try context.save()
-    }
-}
+// MARK: - Agent Repository
 
-@MainActor
-final class AgentRepository {
+actor SwiftDataAgentRepository: AgentRepository {
     private let context: ModelContext
     
     init(context: ModelContext) {
         self.context = context
     }
     
-    func save(_ agent: Agent) throws {
-        let model = AgentModel(from: agent)
-        context.insert(model)
-        try context.save()
-    }
-    
-    func update(_ agent: Agent) throws {
+    func save(_ agent: Agent) async throws {
         let descriptor = FetchDescriptor<AgentModel>(
             predicate: #Predicate { $0.id == agent.id }
         )
         
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
+        if let existing = try context.fetch(descriptor).first {
+            existing.update(from: agent)
+        } else {
+            let model = AgentModel(from: agent)
+            context.insert(model)
         }
-        
-        model.name = agent.name
-        model.isOnline = agent.isOnline
-        model.healthStatusRaw = agent.healthStatus.rawValue
-        model.lastSeen = agent.lastSeen
         
         try context.save()
     }
     
-    func fetch(byId id: UUID) throws -> Agent? {
+    func delete(_ id: UUID) async throws {
         let descriptor = FetchDescriptor<AgentModel>(
             predicate: #Predicate { $0.id == id }
         )
         
-        return try context.fetch(descriptor).first?.toAgent()
+        if let model = try context.fetch(descriptor).first {
+            context.delete(model)
+            try context.save()
+        }
     }
     
-    func fetchAll() throws -> [Agent] {
-        let descriptor = FetchDescriptor<AgentModel>(
-            sortBy: [SortDescriptor(\.lastSeen, order: .reverse)]
-        )
-        
-        return try context.fetch(descriptor).map { $0.toAgent() }
-    }
-    
-    func updateHealthStatus(_ id: UUID, status: HealthStatus) throws {
+    func fetch(byId id: UUID) async -> Agent? {
         let descriptor = FetchDescriptor<AgentModel>(
             predicate: #Predicate { $0.id == id }
         )
         
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
+        guard let model = try? context.fetch(descriptor).first else {
+            return nil
         }
         
-        model.healthStatusRaw = status.rawValue
-        try context.save()
+        return model.toAgent()
     }
     
-    func delete(_ id: UUID) throws {
+    func fetchByInstance(_ instanceId: UUID) async -> [Agent] {
+        let descriptor = FetchDescriptor<AgentModel>(
+            predicate: #Predicate { $0.instanceId == instanceId }
+        )
+        
+        let models = (try? context.fetch(descriptor)) ?? []
+        return models.map { $0.toAgent() }
+    }
+    
+    func fetchAll() async throws -> [Agent] {
+        let descriptor = FetchDescriptor<AgentModel>(
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        
+        let models = try context.fetch(descriptor)
+        return models.map { $0.toAgent() }
+    }
+    
+    func updateOnlineStatus(_ id: UUID, isOnline: Bool) async throws {
         let descriptor = FetchDescriptor<AgentModel>(
             predicate: #Predicate { $0.id == id }
         )
         
-        guard let model = try context.fetch(descriptor).first else {
-            throw RepositoryError.notFound
+        if let model = try context.fetch(descriptor).first {
+            model.isOnline = isOnline
+            if isOnline {
+                model.lastSeen = Date()
+            }
+            try context.save()
         }
-        
-        context.delete(model)
-        try context.save()
     }
 }
 
-// MARK: - Errors
+// MARK: - Conversation Repository
 
-enum RepositoryError: LocalizedError {
-    case notFound
-    case saveFailed(Error)
+actor SwiftDataConversationRepository: ConversationRepository {
+    private let context: ModelContext
     
-    var errorDescription: String? {
-        switch self {
-        case .notFound:
-            return "数据不存在"
-        case .saveFailed(let error):
-            return "保存失败: \(error.localizedDescription)"
+    init(context: ModelContext) {
+        self.context = context
+    }
+    
+    func save(_ conversation: Conversation) async throws {
+        let descriptor = FetchDescriptor<ConversationModel>(
+            predicate: #Predicate { $0.id == conversation.id }
+        )
+        
+        if let existing = try context.fetch(descriptor).first {
+            existing.update(from: conversation)
+            
+            // 更新关联的 agents
+            let agentDescriptor = FetchDescriptor<AgentModel>(
+                predicate: #Predicate { conversation.agentIds.contains($0.id) }
+            )
+            existing.agents = try context.fetch(agentDescriptor)
+        } else {
+            let model = ConversationModel(from: conversation)
+            
+            // 关联 agents
+            let agentDescriptor = FetchDescriptor<AgentModel>(
+                predicate: #Predicate { conversation.agentIds.contains($0.id) }
+            )
+            model.agents = try context.fetch(agentDescriptor)
+            
+            context.insert(model)
+        }
+        
+        try context.save()
+    }
+    
+    func delete(_ id: UUID) async throws {
+        let descriptor = FetchDescriptor<ConversationModel>(
+            predicate: #Predicate { $0.id == id }
+        )
+        
+        if let model = try context.fetch(descriptor).first {
+            context.delete(model)
+            try context.save()
+        }
+    }
+    
+    func fetch(byId id: UUID) async -> Conversation? {
+        let descriptor = FetchDescriptor<ConversationModel>(
+            predicate: #Predicate { $0.id == id }
+        )
+        
+        guard let model = try? context.fetch(descriptor).first else {
+            return nil
+        }
+        
+        let agentIds = model.agents?.map { $0.id } ?? []
+        // 从 agents 中获取 instanceIds
+        let instanceIds = model.agents?.compactMap { $0.instanceId } ?? []
+        
+        return model.toConversation(
+            agentIds: agentIds,
+            instanceIds: Array(Set(instanceIds))  // 去重
+        )
+    }
+    
+    func fetchAll() async throws -> [Conversation] {
+        let descriptor = FetchDescriptor<ConversationModel>(
+            sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
+        )
+        
+        let models = try context.fetch(descriptor)
+        return models.map { model in
+            let agentIds = model.agents?.map { $0.id } ?? []
+            let instanceIds = model.agents?.compactMap { $0.instanceId } ?? []
+            return model.toConversation(
+                agentIds: agentIds,
+                instanceIds: Array(Set(instanceIds))
+            )
+        }
+    }
+    
+    func updateLastMessage(_ id: UUID, messageId: UUID) async throws {
+        let descriptor = FetchDescriptor<ConversationModel>(
+            predicate: #Predicate { $0.id == id }
+        )
+        
+        if let model = try context.fetch(descriptor).first {
+            model.lastMessageId = messageId
+            model.updatedAt = Date()
+            try context.save()
+        }
+    }
+    
+    func updateUnreadCount(_ id: UUID, count: Int) async throws {
+        let descriptor = FetchDescriptor<ConversationModel>(
+            predicate: #Predicate { $0.id == id }
+        )
+        
+        if let model = try context.fetch(descriptor).first {
+            model.unreadCount = count
+            try context.save()
+        }
+    }
+}
+
+// MARK: - Message Repository
+
+actor SwiftDataMessageRepository: MessageRepository {
+    private let context: ModelContext
+    
+    init(context: ModelContext) {
+        self.context = context
+    }
+    
+    func save(_ message: Message) async throws {
+        let descriptor = FetchDescriptor<MessageModel>(
+            predicate: #Predicate { $0.id == message.id }
+        )
+        
+        if let existing = try context.fetch(descriptor).first {
+            existing.update(from: message)
+        } else {
+            let model = MessageModel(from: message)
+            context.insert(model)
+            
+            // 关联到 conversation
+            let conversationDescriptor = FetchDescriptor<ConversationModel>(
+                predicate: #Predicate { $0.id == message.conversationId }
+            )
+            if let conversation = try context.fetch(conversationDescriptor).first {
+                model.conversation = conversation
+                conversation.messages?.append(model)
+            }
+        }
+        
+        try context.save()
+    }
+    
+    func delete(_ id: UUID) async throws {
+        let descriptor = FetchDescriptor<MessageModel>(
+            predicate: #Predicate { $0.id == id }
+        )
+        
+        if let model = try context.fetch(descriptor).first {
+            context.delete(model)
+            try context.save()
+        }
+    }
+    
+    func fetch(byId id: UUID) async -> Message? {
+        let descriptor = FetchDescriptor<MessageModel>(
+            predicate: #Predicate { $0.id == id }
+        )
+        
+        guard let model = try? context.fetch(descriptor).first else {
+            return nil
+        }
+        
+        return model.toMessage()
+    }
+    
+    func fetchMessages(conversationId: UUID, before: Date?, limit: Int) async throws -> [Message] {
+        var descriptor = FetchDescriptor<MessageModel>(
+            predicate: #Predicate { $0.conversationId == conversationId }
+        )
+        
+        // 注意：SwiftData 的 #Predicate 目前不支持可选值的复杂比较
+        // 这里简化处理，如果需要 before 过滤，在内存中进行
+        descriptor.sortBy = [SortDescriptor(\.timestamp, order: .reverse)]
+        descriptor.fetchLimit = limit * 2  // 多取一些以便过滤
+        
+        var models = try context.fetch(descriptor)
+        
+        if let before = before {
+            models = models.filter { $0.timestamp < before }
+        }
+        
+        if models.count > limit {
+            models = Array(models.prefix(limit))
+        }
+        
+        return models.reversed().map { $0.toMessage() }
+    }
+    
+    func fetchLatest(in conversationId: UUID, limit: Int) async throws -> [Message] {
+        let descriptor = FetchDescriptor<MessageModel>(
+            predicate: #Predicate { $0.conversationId == conversationId }
+        )
+        
+        var models = try context.fetch(descriptor)
+        models.sort { $0.timestamp < $1.timestamp }
+        
+        if models.count > limit {
+            models = Array(models.suffix(limit))
+        }
+        
+        return models.map { $0.toMessage() }
+    }
+    
+    func updateState(_ id: UUID, to state: MessageState) async throws {
+        let descriptor = FetchDescriptor<MessageModel>(
+            predicate: #Predicate { $0.id == id }
+        )
+        
+        if let model = try context.fetch(descriptor).first {
+            model.stateRaw = state.rawValue
+            try context.save()
         }
     }
 }

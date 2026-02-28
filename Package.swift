@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "AgentChat",
-    platforms: [.iOS(.v17)],
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "AgentChat", targets: ["AgentChat"])
     ],
